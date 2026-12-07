@@ -24,6 +24,9 @@ dependencies:
 
   # PDF motoru (PDFium). Sık sürüm çıktığı için TAM sürüme sabitlendi.
   pdfrx: 3.5.0
+  # İşaretlemeleri PDF'e yazmak için ham PDFium çağrıları (pdfrx ile aynı sürüm).
+  pdfium_flutter: 0.4.4
+  ffi: ^2.1.4
 
   # Dosya işlemleri
   file_picker: ^13.5.0
@@ -41,8 +44,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # Testlerde örnek PDF üretmek için (yalnızca geliştirme)
+  # Testlerde örnek PDF / resim üretmek için (yalnızca geliştirme)
   pdf: ^3.13.1
+  image: any
 
 flutter:
   uses-material-design: true
@@ -50,3 +54,9 @@ flutter:
   generate: true
   assets:
     - assets/licenses/
+    - assets/fonts/
+  # Metin kutuları ekranda ve PDF'te AYNI fontla görünür (Türkçe karakterler dahil).
+  fonts:
+    - family: NotoSans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf

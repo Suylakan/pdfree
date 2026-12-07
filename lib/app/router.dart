@@ -24,7 +24,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
     // Açık belge yokken düzenleyiciye gidilemez.
     redirect: (context, state) {
-      final hasDocument = ref.read(documentControllerProvider) != null;
+      final docState = ref.read(documentControllerProvider);
+      final hasDocument = docState.session != null || docState.busy != null;
       if (state.matchedLocation == AppRoutes.editor && !hasDocument) return AppRoutes.home;
       return null;
     },

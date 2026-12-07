@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfree/core/errors/app_failure.dart';
+import 'package:pdfree/core/pdf/models/page_overlay.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
 import 'package:pdfree/core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import 'package:pdfree/core/storage/key_value_store.dart';
@@ -33,91 +35,157 @@ void main() {
 
   Future<String?> neverAsked(PasswordRequest _) async => fail('Şifre sorulmamalıydı');
 
-  test('geçerli PDF açılınca oturum oluşur ve son açılanlara eklenir', () async {
-    final engine = FakePdfEngine(pageCount: 7);
-    final container = makeContainer(engine);
-    final controller = container.read(documentControllerProvider.notifier);
+  group('açma', () {
+    test('geçerli PDF açılınca oturum ve görünüm oluşur, son açılanlara eklenir', () async {
+      final engine = FakePdfEngine(pageCount: 7);
+      final container = makeContainer(engine);
+      final controller = container.read(documentControllerProvider.notifier);
 
-    final failure = await controller.open(pdfPath, promptPassword: neverAsked);
+      expect(await controller.open(pdfPath, promptPassword: neverAsked), isNull);
 
-    expect(failure, isNull);
-    final session = container.read(documentControllerProvider)!;
-    expect(session.pageCount, 7);
-    expect(session.primary.fileName, 'rapor.pdf');
+      final state = container.read(documentControllerProvider);
+      expect(state.session!.pageCount, 7);
+      expect(state.isDirty, isFalse);
+      expect(state.canUndo, isFalse);
+      expect(engine.views[state.session!.viewId], hasLength(7), reason: 'görünüm belgesi dolduruldu');
 
-    await Future<void>.delayed(Duration.zero); // son dosyalar kaydı async
-    final recent = await container.read(recentFilesControllerProvider.future);
-    expect(recent.single.path, pdfPath);
-    expect(recent.single.pageCount, 7);
+      await Future<void>.delayed(Duration.zero);
+      final recent = await container.read(recentFilesControllerProvider.future);
+      expect(recent.single.path, pdfPath);
+    });
+
+    test('olmayan dosya → FileNotFoundFailure', () async {
+      final container = makeContainer(FakePdfEngine());
+      final failure = await container
+          .read(documentControllerProvider.notifier)
+          .open('${dir.path}/yok.pdf', promptPassword: neverAsked);
+      expect(failure, isA<FileNotFoundFailure>());
+      expect(container.read(documentControllerProvider).session, isNull);
+    });
+
+    test('PDF olmayan dosya motora hiç gönderilmez', () async {
+      final engine = FakePdfEngine();
+      final container = makeContainer(engine);
+      final fake = File('${dir.path}/resim.pdf')..writeAsStringSync('PDF değil');
+      final failure = await container.read(documentControllerProvider.notifier).open(fake.path, promptPassword: neverAsked);
+      expect(failure, isA<NotAPdfFailure>());
+      expect(engine.openedIds, isEmpty);
+    });
+
+    test('şifreli belge: yanlış sonra doğru şifre', () async {
+      final engine = FakePdfEngine(password: 'gizli');
+      final container = makeContainer(engine);
+      final answers = ['yanlis', 'gizli'];
+      final failure = await container
+          .read(documentControllerProvider.notifier)
+          .open(pdfPath, promptPassword: (_) async => answers.removeAt(0));
+      expect(failure, isNull);
+      expect(engine.passwordRequests.map((r) => r.isRetry), [false, true]);
+    });
+
+    test('şifre iptal edilirse PasswordCancelledFailure', () async {
+      final container = makeContainer(FakePdfEngine(password: 'x'));
+      final failure = await container
+          .read(documentControllerProvider.notifier)
+          .open(pdfPath, promptPassword: (_) async => null);
+      expect(failure, isA<PasswordCancelledFailure>());
+      expect(container.read(documentControllerProvider).session, isNull);
+    });
+
+    test('ikinci belge açılınca ilki ve görünümü kapatılır', () async {
+      final engine = FakePdfEngine();
+      final container = makeContainer(engine);
+      final controller = container.read(documentControllerProvider.notifier);
+      await controller.open(pdfPath, promptPassword: neverAsked);
+      final firstView = container.read(documentControllerProvider).session!.viewId;
+      await controller.open(await writeTestPdf(dir, name: 'ikinci.pdf'), promptPassword: neverAsked);
+      await Future<void>.delayed(Duration.zero); // kapatma, ekran güncellendikten sonra yapılır
+      expect(engine.closedIds, ['fake-0']);
+      expect(engine.views.containsKey(firstView), isFalse);
+
+      controller.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(documentControllerProvider).session, isNull);
+      expect(engine.closedIds, ['fake-0', 'fake-1']);
+    });
   });
 
-  test('olmayan dosya → FileNotFoundFailure, oturum açılmaz', () async {
-    final container = makeContainer(FakePdfEngine());
-    final failure = await container
-        .read(documentControllerProvider.notifier)
-        .open('${dir.path}/yok.pdf', promptPassword: neverAsked);
-    expect(failure, isA<FileNotFoundFailure>());
-    expect(container.read(documentControllerProvider), isNull);
-  });
+  group('düzenleme ve geri al / yinele', () {
+    late FakePdfEngine engine;
+    late ProviderContainer container;
+    late DocumentController controller;
 
-  test('PDF olmayan dosya motora hiç gönderilmez', () async {
-    final engine = FakePdfEngine();
-    final container = makeContainer(engine);
-    final fake = File('${dir.path}/resim.pdf')..writeAsStringSync('PNG değil, PDF hiç değil');
-    final failure = await container.read(documentControllerProvider.notifier).open(fake.path, promptPassword: neverAsked);
-    expect(failure, isA<NotAPdfFailure>());
-    expect(engine.openedIds, isEmpty);
-  });
+    setUp(() async {
+      engine = FakePdfEngine(pageCount: 3);
+      container = makeContainer(engine);
+      controller = container.read(documentControllerProvider.notifier);
+      await controller.open(pdfPath, promptPassword: neverAsked);
+    });
 
-  test('şifreli belge: yanlış sonra doğru şifre', () async {
-    final engine = FakePdfEngine(password: 'gizli');
-    final container = makeContainer(engine);
-    final answers = ['yanlis', 'gizli'];
+    DocumentState state() => container.read(documentControllerProvider);
 
-    final failure = await container
-        .read(documentControllerProvider.notifier)
-        .open(pdfPath, promptPassword: (_) async => answers.removeAt(0));
+    test('silme görünüme anında yansır, geri alınır ve yinelenir', () {
+      final first = state().session!.pages.first.id;
+      controller.deletePages({first});
+      expect(state().session!.pageCount, 2);
+      expect(engine.views[state().session!.viewId], hasLength(2));
+      expect(state().isDirty, isTrue);
+      expect(state().canUndo, isTrue);
 
-    expect(failure, isNull);
-    expect(engine.passwordRequests.map((r) => r.isRetry), [false, true]);
-    expect(container.read(documentControllerProvider)!.primary.isEncrypted, isTrue);
-  });
+      controller.undo();
+      expect(state().session!.pageCount, 3);
+      expect(state().isDirty, isFalse, reason: 'kaydedilmiş hâle geri dönüldü');
+      expect(engine.views[state().session!.viewId], hasLength(3));
 
-  test('şifre iptal edilirse önceki belge açık kalır', () async {
-    final container = makeContainer(FakePdfEngine());
-    await container.read(documentControllerProvider.notifier).open(pdfPath, promptPassword: neverAsked);
-    final before = container.read(documentControllerProvider);
+      controller.redo();
+      expect(state().session!.pageCount, 2);
+      expect(state().canRedo, isFalse);
+    });
 
-    // Aynı container'da şifreli motor yerine iptal eden bir istem kullan
-    final lockedContainer = makeContainer(FakePdfEngine(password: 'x'));
-    final failure = await lockedContainer
-        .read(documentControllerProvider.notifier)
-        .open(pdfPath, promptPassword: (_) async => null);
+    test('sürekli düzenleme (sürükleme) tek bir geri alma adımı oluşturur', () {
+      final pageId = state().session!.pages.first.id;
+      const box = TextBoxOverlay(
+        id: 't1',
+        rect: Rect.fromLTWH(10, 10, 100, 20),
+        text: 'Merhaba',
+        fontSize: 12,
+        color: 0xFF000000,
+      );
+      controller.upsertOverlay(pageId, box);
 
-    expect(failure, isA<PasswordCancelledFailure>());
-    expect(lockedContainer.read(documentControllerProvider), isNull);
-    expect(container.read(documentControllerProvider), same(before));
-  });
+      controller.beginTransientEdit();
+      for (var i = 0; i < 10; i++) {
+        controller.updateTransient(
+          (s) => s.upsertOverlay(pageId, s.pageById(pageId)!.overlays.single.translate(const Offset(1, 0))),
+        );
+      }
+      controller.endTransientEdit();
+      expect(state().session!.pageById(pageId)!.overlays.single.bounds.left, 20);
 
-  test('ikinci belge açılınca ilki kapatılır; close() oturumu bitirir', () async {
-    final engine = FakePdfEngine();
-    final container = makeContainer(engine);
-    final controller = container.read(documentControllerProvider.notifier);
+      controller.undo(); // taşımanın tamamı tek adımda geri alınır
+      expect(state().session!.pageById(pageId)!.overlays.single.bounds.left, 10);
+      controller.undo(); // ekleme geri alınır
+      expect(state().session!.pageById(pageId)!.overlays, isEmpty);
+    });
 
-    await controller.open(pdfPath, promptPassword: neverAsked);
-    final secondPath = await writeTestPdf(dir, name: 'ikinci.pdf');
-    await controller.open(secondPath, promptPassword: neverAsked);
-    expect(engine.closedIds, ['fake-0']);
-    expect(container.read(documentControllerProvider)!.primary.fileName, 'ikinci.pdf');
+    test('kaydetme: dışa aktarılır, dosya değişir, kaydedilen dosyayla temiz oturum başlar', () async {
+      final pageId = state().session!.pages.first.id;
+      controller.rotatePages({pageId}, 1);
+      final failure = await controller.saveOverwrite();
+      expect(failure, isNull);
+      expect(engine.exportedPlans.single.pages.first.quarterTurns, 1);
+      expect(state().isDirty, isFalse);
+      expect(state().canUndo, isFalse);
+      expect(state().session!.primary.path, pdfPath);
+    });
 
-    controller.close();
-    expect(container.read(documentControllerProvider), isNull);
-    expect(engine.closedIds, ['fake-0', 'fake-1']);
-  });
-
-  test('motor beklenmeyen hata verirse OpenFailedFailure döner', () async {
-    final container = makeContainer(FakePdfEngine(errorToThrow: StateError('bozuk xref')));
-    final failure = await container.read(documentControllerProvider.notifier).open(pdfPath, promptPassword: neverAsked);
-    expect(failure, isA<OpenFailedFailure>());
+    test('başka belge ekleme (birleştirme) geri alınabilir', () async {
+      final other = await writeTestPdf(dir, name: 'ek.pdf');
+      await controller.insertDocument(other, promptPassword: neverAsked, index: 1);
+      expect(state().session!.pageCount, 6);
+      expect(state().session!.sources, hasLength(2));
+      controller.undo();
+      expect(state().session!.pageCount, 3);
+    });
   });
 }

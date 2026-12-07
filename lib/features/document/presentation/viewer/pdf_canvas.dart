@@ -1,30 +1,39 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../l10n/app_localizations.dart';
+import '../../../annotate/application/editor_tools.dart';
+import '../../../annotate/presentation/page_overlay_layer.dart';
 import 'viewer_state.dart';
 
-/// Belgenin kaydırılabilir, yakınlaştırılabilir ana görünümü (pdfrx PdfViewer).
+/// Belgenin kaydırılabilir, yakınlaştırılabilir ana görünümü (pdfrx PdfViewer)
+/// + her sayfanın üstünde işaretleme katmanı.
 ///
 /// Sayfalar parça parça ve yalnızca görünür olanlar çizilir; 100+ sayfalı
 /// belgelerde de akıcı kalır. PDFium işi pdfrx'in arka plan isolate'indedir.
-class PdfCanvas extends StatelessWidget {
-  const PdfCanvas({required this.document, required this.sourceId, required this.viewer, super.key});
+class PdfCanvas extends ConsumerWidget {
+  const PdfCanvas({required this.document, required this.viewId, required this.viewer, super.key});
 
+  /// Birleşik görünüm belgesi (silme/sıralama/döndürme anında yansır).
   final PdfDocument document;
-  final String sourceId;
+  final String viewId;
   final ViewerState viewer;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
+    final tool = ref.watch(editorToolProvider);
+    final hasSelection = ref.watch(overlaySelectionProvider) != null;
+    // Çizim araçlarında ve bir içerik seçiliyken tek parmak/fare sürüklemesi araca ait.
+    final viewerPans = !tool.capturesDrag && !hasSelection;
 
     return PdfViewer(
       // Belgenin ömrünü pdfrx değil biz yönetiriz (autoDispose: false).
-      // Anahtar = oturum kimliği: aynı dosya yeniden açılsa da görüntüleyici yenilenir.
-      PdfDocumentRefDirect(document, autoDispose: false, key: PdfDocumentRefKey(sourceId)),
+      PdfDocumentRefDirect(document, autoDispose: false, key: PdfDocumentRefKey(viewId)),
       controller: viewer.controller,
+      initialPageNumber: viewer.currentPage.value ?? 1,
       params: PdfViewerParams(
         backgroundColor: scheme.surfaceContainerHigh,
         pageDropShadow: BoxShadow(
@@ -32,8 +41,25 @@ class PdfCanvas extends StatelessWidget {
           blurRadius: 6,
           offset: const Offset(0, 2),
         ),
+        panEnabled: viewerPans,
+        // Metin seçimi yalnızca "seç" modunda (çizerken metin seçilmesin).
+        textSelectionParams: PdfTextSelectionParams(enabled: tool == EditorTool.select && !hasSelection),
         onPageChanged: (pageNumber) => viewer.currentPage.value = pageNumber,
         onViewerReady: (document, controller) => viewer.currentPage.value ??= 1,
+        // Boş alana dokununca seçimi kaldır.
+        onGeneralTap: (context, controller, details) {
+          if (details.type == PdfViewerGeneralTapType.tap && hasSelection) {
+            ref.read(overlaySelectionProvider.notifier).clear();
+            return true;
+          }
+          return false;
+        },
+        // Her sayfanın üstüne işaretleme katmanı (içerikleri oturumdan kendisi izler).
+        pageOverlaysBuilder: (context, pageRectInViewer, page) => [
+          Positioned.fill(
+            child: PageOverlayLayer(page: page, pageIndex: page.pageNumber - 1, size: pageRectInViewer.size),
+          ),
+        ],
         loadingBannerBuilder: (context, bytesDownloaded, totalBytes) => const Center(child: CircularProgressIndicator()),
         // Varsayılan hata bandı pub.dev'e bağlantı içeriyor; çevrimdışı ilkemiz gereği kendi bandımızı kullanıyoruz.
         errorBannerBuilder: (context, error, stackTrace, documentRef) => Center(

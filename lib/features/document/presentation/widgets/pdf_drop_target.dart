@@ -12,9 +12,12 @@ import '../open_pdf_flow.dart';
 ///
 /// Mobilde (ve testlerde) hiçbir şey yapmaz, yalnızca [child]'ı gösterir.
 class PdfDropTarget extends ConsumerStatefulWidget {
-  const PdfDropTarget({required this.child, super.key});
+  const PdfDropTarget({required this.child, this.onPdfDropped, super.key});
 
   final Widget child;
+
+  /// Verilirse bırakılan PDF açılmak yerine buna iletilir (ör. birleştirme).
+  final ValueChanged<String>? onPdfDropped;
 
   static bool get isSupported => !_isTest && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
   static final bool _isTest = Platform.environment.containsKey('FLUTTER_TEST');
@@ -38,7 +41,14 @@ class _PdfDropTargetState extends ConsumerState<PdfDropTarget> {
       }
       return;
     }
-    // Şimdilik ilk PDF açılır; birden fazla dosyayı birleştirme Özellik 3'te gelecek.
+    final handler = widget.onPdfDropped;
+    if (handler != null) {
+      // Birden fazla PDF bırakıldıysa hepsi sırayla eklenir.
+      for (final path in paths.where(PdfFileValidator.hasPdfExtension)) {
+        handler(path);
+      }
+      return;
+    }
     openPdf(ref, context, path: pdf);
   }
 

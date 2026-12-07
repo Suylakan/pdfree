@@ -1,0 +1,378 @@
+import 'dart:ffi' as ffi;
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:ffi/ffi.dart';
+import 'package:pdfium_flutter/pdfium_flutter.dart';
+import 'package:pdfrx/pdfrx.dart' show BackgroundWorkerTask;
+
+import '../export/export_plan.dart';
+
+/// PDFium arka plan isolate'ine gönderilen iş: hangi sayfaya hangi içerikler yazılacak.
+class OverlayWriteMessage {
+  const OverlayWriteMessage({required this.pages, this.fontBytes});
+
+  /// (0 tabanlı sayfa sırası, içerikler)
+  final List<(int, List<ExportOp>)> pages;
+  final Uint8List? fontBytes;
+}
+
+/// pdfrx'in `computeCooperativeTask` fabrikası (isolate'e gönderilebilmesi için üst düzey fonksiyon).
+BackgroundWorkerTask<bool> createOverlayWriteTask(OverlayWriteMessage message, int? documentHandle) =>
+    OverlayWriterTask(message, documentHandle!);
+
+/// İçerikleri PDF'e yazan görev. PDFium worker isolate'inde, her adımda bir sayfa
+/// işler ve arada ekrandaki çizimlere sıra verir (arayüz donmaz).
+class OverlayWriterTask extends BackgroundWorkerTask<bool> {
+  OverlayWriterTask(this.message, int documentHandle) : _docAddress = documentHandle;
+
+  final OverlayWriteMessage message;
+  final int _docAddress;
+  int _next = 0;
+  FPDF_FONT? _font;
+
+  PDFium get _p => pdfiumBindings;
+  FPDF_DOCUMENT get _doc => FPDF_DOCUMENT.fromAddress(_docAddress);
+
+  @override
+  bool get result => true;
+
+  @override
+  bool run() {
+    if (_next >= message.pages.length) return true;
+    final (pageIndex, ops) = message.pages[_next++];
+    _writePage(pageIndex, ops);
+    return _next >= message.pages.length;
+  }
+
+  @override
+  void dispose() {
+    final font = _font;
+    if (font != null && font != ffi.nullptr) _p.FPDFFont_Close(font);
+    _font = null;
+  }
+
+  void _writePage(int pageIndex, List<ExportOp> ops) {
+    final page = _p.FPDF_LoadPage(_doc, pageIndex);
+    if (page == ffi.nullptr) return;
+    final box = calloc<FS_RECTF>();
+    try {
+      _p.FPDF_GetPageBoundingBox(page, box);
+      // Sayfa uzayı (sol-üst orijin) → PDF kullanıcı uzayı (sol-alt orijin, CropBox ofsetli)
+      final left = box.ref.left;
+      final top = box.ref.top;
+      Offset toPdf(Offset p) => Offset(left + p.dx, top - p.dy);
+
+      var contentChanged = false;
+      // Önce açıklamalar, sonra sayfa nesneleri: açıklama oluşturmak, henüz içerik
+      // akışına yazılmamış nesneleri geçersiz kılabildiği için sıra önemli.
+      final ordered = [
+        ...ops.where((o) => o is MarkupOp || o is InkOp || o is NoteOp),
+        ...ops.where((o) => o is TextOp || o is ImageOp || o is PathOp),
+      ];
+      for (final op in ordered) {
+        switch (op) {
+          case MarkupOp():
+            _addMarkup(page, op, toPdf);
+          case InkOp():
+            _addInk(page, op, toPdf);
+          case NoteOp():
+            _addNote(page, op, toPdf);
+          case TextOp():
+            contentChanged |= _addText(page, op, toPdf);
+          case ImageOp():
+            contentChanged |= _addImage(page, op, toPdf);
+          case PathOp():
+            contentChanged |= _addPaths(page, op, toPdf);
+        }
+      }
+      // Sayfa nesneleri eklendiyse içerik akışını yeniden üret.
+      if (contentChanged) _p.FPDFPage_GenerateContent(page);
+    } finally {
+      calloc.free(box);
+      _p.FPDF_ClosePage(page);
+    }
+  }
+
+  // -------------------------------------------------------------- Açıklamalar (annotation)
+
+  void _setColor(FPDF_ANNOTATION annot, int argb, {int? alpha}) {
+    _p.FPDFAnnot_SetColor(
+      annot,
+      FPDFANNOT_COLORTYPE.FPDFANNOT_COLORTYPE_Color,
+      (argb >> 16) & 0xFF,
+      (argb >> 8) & 0xFF,
+      argb & 0xFF,
+      alpha ?? (argb >> 24) & 0xFF,
+    );
+  }
+
+  void _setRect(FPDF_ANNOTATION annot, Rect pdfRect) {
+    final r = calloc<FS_RECTF>();
+    r.ref
+      ..left = pdfRect.left
+      ..right = pdfRect.right
+      // PDF'te top > bottom
+      ..top = math.max(pdfRect.top, pdfRect.bottom)
+      ..bottom = math.min(pdfRect.top, pdfRect.bottom);
+    _p.FPDFAnnot_SetRect(annot, r);
+    calloc.free(r);
+  }
+
+  Rect _pdfRectOf(Rect pageRect, Offset Function(Offset) toPdf) =>
+      Rect.fromPoints(toPdf(pageRect.topLeft), toPdf(pageRect.bottomRight));
+
+  void _addMarkup(FPDF_PAGE page, MarkupOp op, Offset Function(Offset) toPdf) {
+    if (op.rects.isEmpty) return;
+    final subtype = switch (op.kind) {
+      MarkupKind.highlight => FPDF_ANNOT_HIGHLIGHT,
+      MarkupKind.underline => FPDF_ANNOT_UNDERLINE,
+      MarkupKind.strikeout => FPDF_ANNOT_STRIKEOUT,
+    };
+    final annot = _p.FPDFPage_CreateAnnot(page, subtype);
+    if (annot == ffi.nullptr) return;
+    try {
+      // Vurgulama görünümü "çarpma" karışımıyla çizilir; tam opak renk kullanılır.
+      _setColor(annot, op.color, alpha: 255);
+      final quad = calloc<FS_QUADPOINTSF>();
+      var bounds = _pdfRectOf(op.rects.first, toPdf);
+      for (final rect in op.rects) {
+        final tl = toPdf(rect.topLeft);
+        final br = toPdf(rect.bottomRight);
+        // Sıra: sol-üst, sağ-üst, sol-alt, sağ-alt (Acrobat ile uyumlu)
+        quad.ref
+          ..x1 = tl.dx
+          ..y1 = tl.dy
+          ..x2 = br.dx
+          ..y2 = tl.dy
+          ..x3 = tl.dx
+          ..y3 = br.dy
+          ..x4 = br.dx
+          ..y4 = br.dy;
+        _p.FPDFAnnot_AppendAttachmentPoints(annot, quad);
+        bounds = bounds.expandToInclude(_pdfRectOf(rect, toPdf));
+      }
+      calloc.free(quad);
+      _setRect(annot, bounds);
+      _p.FPDFAnnot_SetFlags(annot, FPDF_ANNOT_FLAG_PRINT);
+    } finally {
+      _p.FPDFPage_CloseAnnot(annot);
+    }
+  }
+
+  void _addInk(FPDF_PAGE page, InkOp op, Offset Function(Offset) toPdf) {
+    final annot = _p.FPDFPage_CreateAnnot(page, FPDF_ANNOT_INK);
+    if (annot == ffi.nullptr) return;
+    try {
+      _setColor(annot, op.color);
+      _p.FPDFAnnot_SetBorder(annot, 0, 0, op.width);
+      Rect? bounds;
+      for (final stroke in op.strokes) {
+        if (stroke.isEmpty) continue;
+        final points = calloc<FS_POINTF>(stroke.length);
+        for (var i = 0; i < stroke.length; i++) {
+          final p = toPdf(stroke[i]);
+          points[i]
+            ..x = p.dx
+            ..y = p.dy;
+          final r = Rect.fromCircle(center: p, radius: op.width);
+          bounds = bounds?.expandToInclude(r) ?? r;
+        }
+        _p.FPDFAnnot_AddInkStroke(annot, points, stroke.length);
+        calloc.free(points);
+      }
+      if (bounds != null) _setRect(annot, bounds);
+      _p.FPDFAnnot_SetFlags(annot, FPDF_ANNOT_FLAG_PRINT);
+    } finally {
+      _p.FPDFPage_CloseAnnot(annot);
+    }
+  }
+
+  void _addNote(FPDF_PAGE page, NoteOp op, Offset Function(Offset) toPdf) {
+    final annot = _p.FPDFPage_CreateAnnot(page, FPDF_ANNOT_TEXT);
+    if (annot == ffi.nullptr) return;
+    try {
+      _setColor(annot, op.color, alpha: 255);
+      _setRect(annot, _pdfRectOf(op.rect, toPdf));
+      _setString(annot, 'Contents', op.text);
+      _p.FPDFAnnot_SetFlags(annot, FPDF_ANNOT_FLAG_PRINT);
+    } finally {
+      _p.FPDFPage_CloseAnnot(annot);
+    }
+  }
+
+  void _setString(FPDF_ANNOTATION annot, String key, String value) {
+    final k = key.toNativeUtf8();
+    final v = _wide(value);
+    _p.FPDFAnnot_SetStringValue(annot, k.cast(), v);
+    calloc.free(k);
+    calloc.free(v);
+  }
+
+  /// UTF-16LE, sıfır sonlu dize (FPDF_WIDESTRING).
+  ffi.Pointer<FPDF_WCHAR> _wide(String s) {
+    final units = s.codeUnits;
+    final ptr = calloc<FPDF_WCHAR>(units.length + 1);
+    for (var i = 0; i < units.length; i++) {
+      ptr[i] = units[i];
+    }
+    ptr[units.length] = 0;
+    return ptr;
+  }
+
+  // -------------------------------------------------------------- Sayfa nesneleri (kalıcı)
+
+  FPDF_FONT? _loadFont() {
+    if (_font != null) return _font;
+    final bytes = message.fontBytes;
+    if (bytes != null) {
+      final data = calloc<ffi.Uint8>(bytes.length);
+      data.asTypedList(bytes.length).setAll(0, bytes);
+      // cid=1: Unicode (Türkçe ğ, ş, ı, İ dahil) karakterler için CID font
+      _font = _p.FPDFText_LoadFont(_doc, data, bytes.length, FPDF_FONT_TRUETYPE, 1);
+      calloc.free(data); // PDFium veriyi kopyalar
+    }
+    if (_font == null || _font == ffi.nullptr) {
+      final name = 'Helvetica'.toNativeUtf8();
+      _font = _p.FPDFText_LoadStandardFont(_doc, name.cast());
+      calloc.free(name);
+    }
+    return _font;
+  }
+
+  bool _addText(FPDF_PAGE page, TextOp op, Offset Function(Offset) toPdf) {
+    final font = _loadFont();
+    if (font == null || font == ffi.nullptr) return false;
+    var added = false;
+    for (final line in op.lines) {
+      if (line.text.trim().isEmpty) continue;
+      final obj = _p.FPDFPageObj_CreateTextObj(_doc, font, op.fontSize);
+      if (obj == ffi.nullptr) continue;
+      final text = _wide(line.text);
+      _p.FPDFText_SetText(obj, text);
+      calloc.free(text);
+      _setFill(obj, op.color);
+      final o = toPdf(line.origin);
+      final x = toPdf(line.xAxis) - o;
+      final y = toPdf(line.yAxis) - o;
+      _p.FPDFPageObj_Transform(obj, x.dx, x.dy, y.dx, y.dy, o.dx, o.dy);
+      added |= _p.FPDFPage_InsertObject(page, obj) != 0;
+    }
+    return added;
+  }
+
+  void _setFill(FPDF_PAGEOBJECT obj, int argb) => _p.FPDFPageObj_SetFillColor(
+    obj,
+    (argb >> 16) & 0xFF,
+    (argb >> 8) & 0xFF,
+    argb & 0xFF,
+    (argb >> 24) & 0xFF,
+  );
+
+  bool _addImage(FPDF_PAGE page, ImageOp op, Offset Function(Offset) toPdf) {
+    final img = _p.FPDFPageObj_NewImageObj(_doc);
+    if (img == ffi.nullptr) return false;
+    final pages = calloc<FPDF_PAGE>(1);
+    pages[0] = page;
+    try {
+      final ok = op.isJpeg ? _loadJpeg(pages, img, op.bytes) : _loadBitmap(pages, img, op);
+      if (!ok) {
+        _p.FPDFPageObj_Destroy(img);
+        return false;
+      }
+      final o = toPdf(op.origin);
+      final x = toPdf(op.xCorner) - o;
+      final y = toPdf(op.yCorner) - o;
+      _p.FPDFImageObj_SetMatrix(img, x.dx, x.dy, y.dx, y.dy, o.dx, o.dy);
+      return _p.FPDFPage_InsertObject(page, img) != 0;
+    } finally {
+      calloc.free(pages);
+    }
+  }
+
+  bool _loadBitmap(ffi.Pointer<FPDF_PAGE> pages, FPDF_PAGEOBJECT img, ImageOp op) {
+    final bitmap = _p.FPDFBitmap_CreateEx(op.pixelWidth, op.pixelHeight, FPDFBitmap_BGRA, ffi.nullptr, 0);
+    if (bitmap == ffi.nullptr) return false;
+    try {
+      final stride = _p.FPDFBitmap_GetStride(bitmap);
+      final buffer = _p.FPDFBitmap_GetBuffer(bitmap).cast<ffi.Uint8>().asTypedList(stride * op.pixelHeight);
+      final rowBytes = op.pixelWidth * 4;
+      for (var y = 0; y < op.pixelHeight; y++) {
+        buffer.setRange(y * stride, y * stride + rowBytes, op.bytes, y * rowBytes);
+      }
+      return _p.FPDFImageObj_SetBitmap(pages, 1, img, bitmap) != 0;
+    } finally {
+      _p.FPDFBitmap_Destroy(bitmap);
+    }
+  }
+
+  /// JPEG'i yeniden sıkıştırmadan, olduğu gibi gömer (fotoğraflarda kalite + küçük dosya).
+  bool _loadJpeg(ffi.Pointer<FPDF_PAGE> pages, FPDF_PAGEOBJECT img, Uint8List bytes) {
+    final data = calloc<ffi.Uint8>(bytes.length);
+    data.asTypedList(bytes.length).setAll(0, bytes);
+    _jpegSource = data;
+    _jpegLength = bytes.length;
+    final callback = ffi.NativeCallable<_GetBlockNative>.isolateLocal(_getBlock, exceptionalReturn: 0);
+    final access = calloc<FPDF_FILEACCESS>();
+    try {
+      access.ref
+        ..m_FileLen = bytes.length
+        ..m_GetBlock = callback.nativeFunction
+        ..m_Param = ffi.nullptr;
+      // "Inline": veri bu çağrı sırasında okunur; geri çağırım senkron çalışır.
+      return _p.FPDFImageObj_LoadJpegFileInline(pages, 1, img, access) != 0;
+    } finally {
+      callback.close();
+      calloc.free(access);
+      calloc.free(data);
+      _jpegSource = null;
+    }
+  }
+
+  bool _addPaths(FPDF_PAGE page, PathOp op, Offset Function(Offset) toPdf) {
+    var added = false;
+    for (final stroke in op.strokes) {
+      if (stroke.isEmpty) continue;
+      final first = toPdf(stroke.first);
+      final path = _p.FPDFPageObj_CreateNewPath(first.dx, first.dy);
+      if (path == ffi.nullptr) continue;
+      if (stroke.length == 1) {
+        // Tek nokta: görünür olması için çok kısa bir çizgi
+        _p.FPDFPath_LineTo(path, first.dx + 0.01, first.dy);
+      } else {
+        for (final point in stroke.skip(1)) {
+          final p = toPdf(point);
+          _p.FPDFPath_LineTo(path, p.dx, p.dy);
+        }
+      }
+      _p.FPDFPageObj_SetStrokeColor(
+        path,
+        (op.color >> 16) & 0xFF,
+        (op.color >> 8) & 0xFF,
+        op.color & 0xFF,
+        (op.color >> 24) & 0xFF,
+      );
+      _p.FPDFPageObj_SetStrokeWidth(path, op.width);
+      _p.FPDFPageObj_SetLineCap(path, FPDF_LINECAP_ROUND);
+      _p.FPDFPageObj_SetLineJoin(path, FPDF_LINEJOIN_ROUND);
+      _p.FPDFPath_SetDrawMode(path, FPDF_FILLMODE_NONE, 1);
+      added |= _p.FPDFPage_InsertObject(page, path) != 0;
+    }
+    return added;
+  }
+}
+
+// JPEG okuma geri çağırımı için worker isolate'indeki geçici durum.
+ffi.Pointer<ffi.Uint8>? _jpegSource;
+int _jpegLength = 0;
+
+typedef _GetBlockNative =
+    ffi.Int Function(ffi.Pointer<ffi.Void>, ffi.UnsignedLong, ffi.Pointer<ffi.UnsignedChar>, ffi.UnsignedLong);
+
+int _getBlock(ffi.Pointer<ffi.Void> param, int position, ffi.Pointer<ffi.UnsignedChar> buffer, int size) {
+  final source = _jpegSource;
+  if (source == null || position < 0 || position + size > _jpegLength) return 0;
+  buffer.cast<ffi.Uint8>().asTypedList(size).setAll(0, source.asTypedList(_jpegLength).sublist(position, position + size));
+  return 1;
+}

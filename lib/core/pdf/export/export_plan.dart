@@ -1,0 +1,120 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/page_overlay.dart' show MarkupKind;
+
+export '../models/page_overlay.dart' show MarkupKind;
+
+/// Kaydedilecek belgenin tarifi: hangi kaynaktan hangi sayfa, hangi dönüşle ve
+/// üzerine hangi içerikler yazılacak.
+///
+/// Saf veridir; PDFium'un arka plan isolate'ine gönderilir. Tüm koordinatlar
+/// döndürülmemiş sayfa uzayında, sol-üst orijinli ve punto cinsindendir.
+@immutable
+class ExportPlan {
+  const ExportPlan({required this.pages, this.fontBytes});
+
+  final List<ExportPage> pages;
+
+  /// Metin kutuları için gömülecek Unicode TrueType font (yalnızca metin varsa).
+  final Uint8List? fontBytes;
+
+  bool get hasContent => pages.any((p) => p.ops.isNotEmpty);
+}
+
+@immutable
+class ExportPage {
+  const ExportPage({required this.sourceId, required this.sourceIndex, this.quarterTurns = 0, this.ops = const []});
+
+  final String sourceId;
+  final int sourceIndex;
+  final int quarterTurns;
+  final List<ExportOp> ops;
+}
+
+/// Sayfaya yazılacak tek bir içerik.
+sealed class ExportOp {
+  const ExportOp();
+}
+
+/// Vurgulama / altı çizme / üstü çizme açıklaması (PDF annotation, düzenlenebilir).
+final class MarkupOp extends ExportOp {
+  const MarkupOp({required this.kind, required this.rects, required this.color});
+
+  final MarkupKind kind;
+  final List<Rect> rects;
+  final int color;
+}
+
+/// Mürekkep (serbest çizim) açıklaması.
+final class InkOp extends ExportOp {
+  const InkOp({required this.strokes, required this.color, required this.width});
+
+  final List<List<Offset>> strokes;
+  final int color;
+  final double width;
+}
+
+/// Yapışkan not açıklaması.
+final class NoteOp extends ExportOp {
+  const NoteOp({required this.rect, required this.text, required this.color});
+
+  final Rect rect;
+  final String text;
+  final int color;
+}
+
+/// Bir satır metin: [origin] taban çizgisinin başı; [xAxis] metnin ilerleme yönü,
+/// [yAxis] metnin "yukarı" yönündeki noktalar (origin'den 1 punto uzakta).
+@immutable
+class TextLineOp {
+  const TextLineOp({required this.text, required this.origin, required this.xAxis, required this.yAxis});
+
+  final String text;
+  final Offset origin;
+  final Offset xAxis;
+  final Offset yAxis;
+}
+
+/// Kalıcı sayfa metni (gömülü fontla).
+final class TextOp extends ExportOp {
+  const TextOp({required this.lines, required this.fontSize, required this.color});
+
+  final List<TextLineOp> lines;
+  final double fontSize;
+  final int color;
+}
+
+/// Kalıcı resim. Konum, birim karenin üç köşesiyle verilir (dönmüş resim için):
+/// [origin] = resmin sol-alt köşesi, [xCorner] = sağ-alt, [yCorner] = sol-üst.
+final class ImageOp extends ExportOp {
+  const ImageOp({
+    required this.origin,
+    required this.xCorner,
+    required this.yCorner,
+    required this.bytes,
+    required this.isJpeg,
+    required this.pixelWidth,
+    required this.pixelHeight,
+  });
+
+  final Offset origin;
+  final Offset xCorner;
+  final Offset yCorner;
+
+  /// JPEG ise dosya baytları (aynen gömülür); değilse BGRA ham pikseller.
+  final Uint8List bytes;
+  final bool isJpeg;
+  final int pixelWidth;
+  final int pixelHeight;
+}
+
+/// Kalıcı vektör çizgiler (imza).
+final class PathOp extends ExportOp {
+  const PathOp({required this.strokes, required this.color, required this.width});
+
+  final List<List<Offset>> strokes;
+  final int color;
+  final double width;
+}

@@ -6,8 +6,11 @@ import 'package:path/path.dart' as p;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../errors/app_failure.dart';
+import '../../files/safe_file_writer.dart';
+import '../export/export_plan.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
+import 'overlay_writer_task.dart';
 
 /// [PdfEngine]'in pdfrx (PDFium) uygulaması.
 ///
@@ -15,6 +18,7 @@ import '../pdf_engine.dart';
 /// büyük belgelerde bile arayüz donmaz.
 class PdfrxPdfEngine implements PdfEngine {
   final Map<String, PdfDocument> _documents = {};
+  final Map<String, _ViewState> _views = {};
   int _nextId = 0;
 
   @override
@@ -43,7 +47,7 @@ class PdfrxPdfEngine implements PdfEngine {
       rethrow;
     }
 
-    // Kalan sayfaların ölçülerini arka planda yükle (görüntüleyici de çağırabilir; güvenli).
+    // Kalan sayfaların ölçülerini arka planda yükle (güvenli, tekrar çağrılabilir).
     unawaited(document.loadPagesProgressively());
 
     final id = 'src-${_nextId++}';
@@ -59,8 +63,11 @@ class PdfrxPdfEngine implements PdfEngine {
     );
   }
 
-  /// Görüntüleyici için pdfrx belgesi. Yalnızca sunum katmanı kullanır.
+  /// Kaynak belge (yalnızca sunum katmanı ve testler kullanır).
   PdfDocument? documentOf(String sourceId) => _documents[sourceId];
+
+  /// Ekrandaki birleşik görünüm belgesi.
+  PdfDocument? viewDocument(String viewId) => _views[viewId]?.document;
 
   @override
   Future<void> close(String sourceId) async {
@@ -69,12 +76,107 @@ class PdfrxPdfEngine implements PdfEngine {
   }
 
   Future<void> closeAll() async {
+    final views = _views.values.toList();
+    _views.clear();
+    for (final v in views) {
+      await v.document.dispose();
+    }
     final documents = _documents.values.toList();
     _documents.clear();
     for (final d in documents) {
       await d.dispose();
     }
   }
+
+  // ------------------------------------------------------------------ Görünüm belgesi
+
+  @override
+  Future<void> createView(String viewId) async {
+    if (_views.containsKey(viewId)) return;
+    _views[viewId] = _ViewState(await PdfDocument.createNew(sourceName: 'pdfree-$viewId'));
+  }
+
+  @override
+  void updateView(String viewId, List<PageSpec> pages) {
+    final view = _views[viewId];
+    if (view == null) return; // görünüm kapatılmış
+    // Aynı tarifli sayfa için hep AYNI nesneyi ver: pdfrx değişmeyenleri yeniden çizmez.
+    view.document.pages = [for (final spec in pages) view.cache[spec] ??= _pageFor(spec)];
+    view.cache.removeWhere((spec, _) => !pages.contains(spec));
+  }
+
+  @override
+  Future<void> disposeView(String viewId) async {
+    final view = _views.remove(viewId);
+    await view?.document.dispose();
+  }
+
+  PdfPage _pageFor(PageSpec spec) {
+    final document = _documents[spec.sourceId];
+    if (document == null) throw StateError('Kaynak belge kapalı: ${spec.sourceId}');
+    final page = document.pages[spec.sourceIndex];
+    return spec.quarterTurns == 0 ? page : page.rotatedBy(PdfPageRotation.values[spec.quarterTurns & 3]);
+  }
+
+  // ------------------------------------------------------------------ Dışa aktarma
+
+  @override
+  Future<String> exportToTemp(ExportPlan plan, {required String nearPath}) async {
+    // Döndürme bilgisi doğru okunsun diye ilgili kaynakların tüm sayfaları yüklenmiş olmalı.
+    for (final id in plan.pages.map((p) => p.sourceId).toSet()) {
+      final doc = _documents[id];
+      if (doc == null) throw StateError('Kaynak belge kapalı: $id');
+      await doc.loadPagesProgressively();
+    }
+
+    final out = await PdfDocument.createNew(sourceName: 'pdfree-export-${_nextId++}');
+    try {
+      // 1) Sayfaları kaynaklardan kayıpsız içe aktar (PDFium FPDF_ImportPages).
+      out.pages = [
+        for (final page in plan.pages)
+          _pageFor((sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns)),
+      ];
+      await out.assemble();
+
+      // 2) İşaretleme / metin / resim / imzaları PDFium worker'ında yaz.
+      if (plan.hasContent) {
+        final runner = PdfrxEntryFunctions.instance;
+        if (runner is! PdfrxCooperativeTaskRunner) {
+          throw UnsupportedError('Bu platformda içerik yazma desteklenmiyor.');
+        }
+        final message = OverlayWriteMessage(
+          pages: [
+            for (var i = 0; i < plan.pages.length; i++)
+              if (plan.pages[i].ops.isNotEmpty) (i, plan.pages[i].ops),
+          ],
+          fontBytes: plan.fontBytes,
+        );
+        await (runner as PdfrxCooperativeTaskRunner).computeCooperativeTask(
+          createOverlayWriteTask,
+          message,
+          document: out,
+        );
+      }
+
+      // 3) Geçici dosyaya parça parça yaz (bellek sınırlı).
+      return await SafeFileWriter.writeTemp(
+        nearPath: nearPath,
+        write: (sink) => out.saveTo((buffer, position) async {
+          await sink.writeFrom(buffer);
+          return buffer.length;
+        }),
+      );
+    } finally {
+      await out.dispose();
+    }
+  }
+}
+
+class _ViewState {
+  _ViewState(this.document);
+
+  final PdfDocument document;
+  final Map<PageSpec, PdfPage> cache = {};
 }
 
 /// pdfrx'e özgü motor (görüntüleyici bu sağlayıcıdan belge tutamacını alır).

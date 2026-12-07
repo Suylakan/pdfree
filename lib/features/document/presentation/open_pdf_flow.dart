@@ -8,6 +8,7 @@ import '../../../core/files/file_picker_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../home/application/recent_files_controller.dart';
 import '../application/document_controller.dart';
+import 'save_flow.dart';
 import 'widgets/password_dialog.dart';
 
 /// Aynı anda iki açma işlemi başlamasın (ör. butona çift tıklama + Ctrl+O).
@@ -20,6 +21,8 @@ Future<void> openPdf(WidgetRef ref, BuildContext context, {String? path, bool fr
   if (_opening) return;
   _opening = true;
   try {
+    // Açık belgede kaydedilmemiş değişiklik varsa önce sor.
+    if (!await confirmUnsavedChanges(ref, context) || !context.mounted) return;
     final picked = path ?? await ref.read(filePickerServiceProvider).pickPdf();
     if (picked == null || !context.mounted) return;
 
@@ -67,7 +70,7 @@ void _showFailure(WidgetRef ref, BuildContext context, AppFailure failure, {requ
     PasswordCancelledFailure() => null, // Kullanıcı vazgeçti: mesaj gerekmez.
     FileNotFoundFailure() => l10n.homeFileMissing,
     NotAPdfFailure() => l10n.errorNotPdf,
-    OpenFailedFailure() => l10n.errorOpenFailed,
+    OpenFailedFailure() || SaveFailedFailure() => l10n.errorOpenFailed,
   };
   if (message == null) return;
 

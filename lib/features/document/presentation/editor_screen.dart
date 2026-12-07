@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,20 +8,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../app/router.dart';
+import '../../../core/errors/app_failure.dart';
+import '../../../core/files/file_picker_service.dart';
 import '../../../core/layout/breakpoints.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../annotate/application/editor_tools.dart';
+import '../../annotate/presentation/tool_widgets.dart';
+import '../../insert/presentation/insert_flow.dart';
+import '../../pages/presentation/page_organizer.dart';
 import '../application/document_controller.dart';
 import '../domain/edit_session.dart';
+import 'save_flow.dart';
 import 'viewer/pdf_canvas.dart';
 import 'viewer/viewer_state.dart';
 import 'widgets/document_info_panel.dart';
 import 'widgets/page_indicator.dart';
+import 'widgets/password_dialog.dart';
 import 'widgets/pdf_drop_target.dart';
 import 'widgets/thumbnail_grid_sheet.dart';
 import 'widgets/thumbnail_sidebar.dart';
 
-// Düzenleyiciye özgü klavye kısayolları
+// ------------------------------------------------------------------ Kısayol niyetleri
 class _ZoomInIntent extends Intent {
   const _ZoomInIntent();
 }
@@ -35,10 +46,41 @@ class _CloseDocumentIntent extends Intent {
   const _CloseDocumentIntent();
 }
 
+class _UndoIntent extends Intent {
+  const _UndoIntent();
+}
+
+class _RedoIntent extends Intent {
+  const _RedoIntent();
+}
+
+class _SaveIntent extends Intent {
+  const _SaveIntent();
+}
+
+class _SaveAsIntent extends Intent {
+  const _SaveAsIntent();
+}
+
+class _DeleteSelectionIntent extends Intent {
+  const _DeleteSelectionIntent();
+}
+
+class _EscapeIntent extends Intent {
+  const _EscapeIntent();
+}
+
+class _ToolIntent extends Intent {
+  const _ToolIntent(this.tool);
+  final EditorTool tool;
+}
+
+enum _Mode { view, organize }
+
 /// Belge görüntüleme / düzenleme ekranı.
 ///
 /// Yerleşim genişliğe göre seçilir:
-/// - geniş (masaüstü): üst araç çubuğu, sol küçük resimler, ortada belge, sağda panel
+/// - geniş (masaüstü): üstte araç çubuğu, solda küçük resimler, ortada belge, sağda özellik paneli
 /// - dar (telefon): üstte ince başlık, ortada belge, altta tek elle kullanılan araç çubuğu
 class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
@@ -50,72 +92,215 @@ class EditorScreen extends ConsumerStatefulWidget {
 class _EditorScreenState extends ConsumerState<EditorScreen> {
   final _viewer = ViewerState();
   bool? _showThumbnails; // null = ekran boyutuna göre varsayılan
-  bool _showInfo = false;
+  bool _showPanel = false;
+  bool _showToolStrip = false; // mobil araç şeridi
+  _Mode _mode = _Mode.view;
+  late final AppLifecycleListener _lifecycle;
+  Future<void> _mergeQueue = Future.value();
 
   static final Map<ShortcutActivator, Intent> _shortcuts = {
-    const SingleActivator(LogicalKeyboardKey.equal, control: true): const _ZoomInIntent(),
-    const SingleActivator(LogicalKeyboardKey.add, control: true): const _ZoomInIntent(),
-    const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true): const _ZoomInIntent(),
-    const SingleActivator(LogicalKeyboardKey.minus, control: true): const _ZoomOutIntent(),
-    const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): const _ZoomOutIntent(),
-    const SingleActivator(LogicalKeyboardKey.digit0, control: true): const _FitPageIntent(),
-    const SingleActivator(LogicalKeyboardKey.keyW, control: true): const _CloseDocumentIntent(),
-    // macOS
-    const SingleActivator(LogicalKeyboardKey.equal, meta: true): const _ZoomInIntent(),
-    const SingleActivator(LogicalKeyboardKey.minus, meta: true): const _ZoomOutIntent(),
-    const SingleActivator(LogicalKeyboardKey.digit0, meta: true): const _FitPageIntent(),
-    const SingleActivator(LogicalKeyboardKey.keyW, meta: true): const _CloseDocumentIntent(),
+    for (final meta in [false, true]) ...{
+      SingleActivator(LogicalKeyboardKey.equal, control: !meta, meta: meta): const _ZoomInIntent(),
+      SingleActivator(LogicalKeyboardKey.add, control: !meta, meta: meta): const _ZoomInIntent(),
+      SingleActivator(LogicalKeyboardKey.numpadAdd, control: !meta, meta: meta): const _ZoomInIntent(),
+      SingleActivator(LogicalKeyboardKey.minus, control: !meta, meta: meta): const _ZoomOutIntent(),
+      SingleActivator(LogicalKeyboardKey.numpadSubtract, control: !meta, meta: meta): const _ZoomOutIntent(),
+      SingleActivator(LogicalKeyboardKey.digit0, control: !meta, meta: meta): const _FitPageIntent(),
+      SingleActivator(LogicalKeyboardKey.keyW, control: !meta, meta: meta): const _CloseDocumentIntent(),
+      SingleActivator(LogicalKeyboardKey.keyZ, control: !meta, meta: meta): const _UndoIntent(),
+      SingleActivator(LogicalKeyboardKey.keyY, control: !meta, meta: meta): const _RedoIntent(),
+      SingleActivator(LogicalKeyboardKey.keyZ, control: !meta, meta: meta, shift: true): const _RedoIntent(),
+      SingleActivator(LogicalKeyboardKey.keyS, control: !meta, meta: meta): const _SaveIntent(),
+      SingleActivator(LogicalKeyboardKey.keyS, control: !meta, meta: meta, shift: true): const _SaveAsIntent(),
+    },
+    const SingleActivator(LogicalKeyboardKey.delete): const _DeleteSelectionIntent(),
+    const SingleActivator(LogicalKeyboardKey.backspace): const _DeleteSelectionIntent(),
+    const SingleActivator(LogicalKeyboardKey.escape): const _EscapeIntent(),
+    // Tek tuşla araç seçimi
+    const SingleActivator(LogicalKeyboardKey.keyV): const _ToolIntent(EditorTool.select),
+    const SingleActivator(LogicalKeyboardKey.keyH): const _ToolIntent(EditorTool.highlight),
+    const SingleActivator(LogicalKeyboardKey.keyU): const _ToolIntent(EditorTool.underline),
+    const SingleActivator(LogicalKeyboardKey.keyK): const _ToolIntent(EditorTool.strikeout),
+    const SingleActivator(LogicalKeyboardKey.keyP): const _ToolIntent(EditorTool.ink),
+    const SingleActivator(LogicalKeyboardKey.keyN): const _ToolIntent(EditorTool.note),
+    const SingleActivator(LogicalKeyboardKey.keyT): const _ToolIntent(EditorTool.text),
   };
+
+  DocumentController get _controller => ref.read(documentControllerProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    // Masaüstünde pencere kapatılırken kaydedilmemiş değişiklik uyarısı.
+    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+  }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _viewer.dispose();
     super.dispose();
   }
 
-  /// Belgeyi kapatıp ana ekrana döner. (Kaydedilmemiş değişiklik kontrolü Özellik 2 ile gelecek.)
-  void _closeDocument() {
+  Future<AppExitResponse> _onExitRequested() async {
+    if (!ref.read(documentControllerProvider).isDirty || !mounted) return AppExitResponse.exit;
+    final proceed = await confirmUnsavedChanges(ref, context);
+    return proceed ? AppExitResponse.exit : AppExitResponse.cancel;
+  }
+
+  /// Belgeyi kapatıp ana ekrana döner (kaydedilmemiş değişiklik varsa sorar).
+  Future<void> _closeDocument() async {
+    if (!await confirmUnsavedChanges(ref, context) || !mounted) return;
+    _resetTools();
+    _controller.close();
     final router = GoRouter.of(context);
-    if (router.canPop()) {
-      router.pop(); // PopScope belgeyi kapatır.
-    } else {
-      ref.read(documentControllerProvider.notifier).close();
-      router.go(AppRoutes.home);
+    router.canPop() ? router.pop() : router.go(AppRoutes.home);
+  }
+
+  void _resetTools() {
+    ref.read(editorToolProvider.notifier).select(EditorTool.select);
+    ref.read(overlaySelectionProvider.notifier).clear();
+  }
+
+  void _deleteSelection() {
+    final selection = ref.read(overlaySelectionProvider);
+    if (selection == null) return;
+    ref.read(overlaySelectionProvider.notifier).clear();
+    _controller.removeOverlay(selection.pageId, selection.overlayId);
+  }
+
+  void _escape() {
+    if (ref.read(overlaySelectionProvider) != null) {
+      ref.read(overlaySelectionProvider.notifier).clear();
+    } else if (ref.read(editorToolProvider) != EditorTool.select) {
+      ref.read(editorToolProvider.notifier).select(EditorTool.select);
+    } else if (_mode == _Mode.organize) {
+      setState(() => _mode = _Mode.view);
     }
+  }
+
+  void _setMode(_Mode mode) {
+    _resetTools();
+    setState(() => _mode = mode);
+  }
+
+  /// Geçerli (görünen) sayfa: görünüm belgesindeki sayfa + oturumdaki referans.
+  (PdfPage, int)? _currentPage(EditSession session, PdfDocument viewDoc) {
+    final index = ((_viewer.currentPage.value ?? 1) - 1).clamp(0, session.pageCount - 1);
+    if (index >= viewDoc.pages.length) return null;
+    return (viewDoc.pages[index], index);
+  }
+
+  Future<void> _insertImage(EditSession session, PdfDocument viewDoc) async {
+    final current = _currentPage(session, viewDoc);
+    if (current == null) return;
+    await insertImage(ref, context, page: current.$1, pageRef: session.pages[current.$2]);
+  }
+
+  Future<void> _insertSignature(EditSession session, PdfDocument viewDoc) async {
+    final current = _currentPage(session, viewDoc);
+    if (current == null) return;
+    await insertSignature(ref, context, page: current.$1, pageRef: session.pages[current.$2]);
+  }
+
+  /// Başka bir PDF'i belgeye ekler (birleştirme). Sırayla çalışır.
+  void _queueInsertPdf(String? path, {int? index}) {
+    _mergeQueue = _mergeQueue.then((_) async {
+      final picked = path ?? await ref.read(filePickerServiceProvider).pickPdf();
+      if (picked == null || !mounted) return;
+      final failure = await _controller.insertDocument(
+        picked,
+        index: index,
+        promptPassword: (request) => showPasswordDialog(context, request),
+      );
+      if (!mounted || failure == null || failure is PasswordCancelledFailure) return;
+      final l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(failure is NotAPdfFailure ? l10n.errorNotPdf : l10n.errorOpenFailed),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    // Başka bir belge açılınca sayfa göstergesini sıfırla.
-    ref.listen<EditSession?>(documentControllerProvider, (previous, next) {
-      if (previous?.primarySourceId != next?.primarySourceId) _viewer.currentPage.value = null;
+    // Başka bir belgeye geçilince görünüm durumunu sıfırla.
+    ref.listen<EditSession?>(editSessionProvider, (previous, next) {
+      if (previous?.viewId != next?.viewId && previous?.primary.path != next?.primary.path) {
+        _viewer.currentPage.value = null;
+      }
     });
 
-    final session = ref.watch(documentControllerProvider);
-    final document = session == null ? null : ref.watch(pdfrxEngineProvider).documentOf(session.primarySourceId);
-    if (session == null || document == null) return const Scaffold(body: SizedBox.shrink());
+    final docState = ref.watch(documentControllerProvider);
+    final session = docState.session;
+    final viewDoc = session == null ? null : ref.watch(pdfrxEngineProvider).viewDocument(session.viewId);
+    final l10n = AppLocalizations.of(context);
+
+    if (session == null || viewDoc == null) {
+      // Kaydetme sırasında belge kısa süreliğine yeniden yüklenir.
+      return Scaffold(
+        body: Center(
+          child: docState.busy == null
+              ? const SizedBox.shrink()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 16),
+                    Text(l10n.savingDocument),
+                  ],
+                ),
+        ),
+      );
+    }
+
+    final actions = <Type, Action<Intent>>{
+      _ZoomInIntent: CallbackAction<_ZoomInIntent>(onInvoke: (_) => _viewer.zoomIn()),
+      _ZoomOutIntent: CallbackAction<_ZoomOutIntent>(onInvoke: (_) => _viewer.zoomOut()),
+      _FitPageIntent: CallbackAction<_FitPageIntent>(onInvoke: (_) => _viewer.fitPage()),
+      _CloseDocumentIntent: CallbackAction<_CloseDocumentIntent>(onInvoke: (_) => _closeDocument()),
+      _UndoIntent: CallbackAction<_UndoIntent>(onInvoke: (_) => _controller.undo()),
+      _RedoIntent: CallbackAction<_RedoIntent>(onInvoke: (_) => _controller.redo()),
+      _SaveIntent: CallbackAction<_SaveIntent>(onInvoke: (_) => saveDocument(ref, context)),
+      _SaveAsIntent: CallbackAction<_SaveAsIntent>(onInvoke: (_) => saveDocumentAs(ref, context)),
+      _DeleteSelectionIntent: CallbackAction<_DeleteSelectionIntent>(onInvoke: (_) => _deleteSelection()),
+      _EscapeIntent: CallbackAction<_EscapeIntent>(onInvoke: (_) => _escape()),
+      _ToolIntent: CallbackAction<_ToolIntent>(
+        onInvoke: (intent) {
+          if (_mode == _Mode.view) ref.read(editorToolProvider.notifier).select(intent.tool);
+          return null;
+        },
+      ),
+    };
 
     return PopScope(
+      canPop: !docState.isDirty,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) ref.read(documentControllerProvider.notifier).close();
+        if (didPop) {
+          _resetTools();
+          _controller.close();
+        } else {
+          _closeDocument();
+        }
       },
       child: Shortcuts(
         shortcuts: _shortcuts,
         child: Actions(
-          actions: {
-            _ZoomInIntent: CallbackAction<_ZoomInIntent>(onInvoke: (_) => _viewer.zoomIn()),
-            _ZoomOutIntent: CallbackAction<_ZoomOutIntent>(onInvoke: (_) => _viewer.zoomOut()),
-            _FitPageIntent: CallbackAction<_FitPageIntent>(onInvoke: (_) => _viewer.fitPage()),
-            _CloseDocumentIntent: CallbackAction<_CloseDocumentIntent>(onInvoke: (_) => _closeDocument()),
-          },
-          child: PdfDropTarget(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final sizeClass = WindowSizeClass.fromWidth(constraints.maxWidth);
-                return sizeClass.isCompact
-                    ? _buildCompact(context, session, document)
-                    : _buildWide(context, session, document, sizeClass);
-              },
+          actions: actions,
+          child: Focus(
+            autofocus: true,
+            child: PdfDropTarget(
+              onPdfDropped: _mode == _Mode.organize ? (path) => _queueInsertPdf(path) : null,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final sizeClass = WindowSizeClass.fromWidth(constraints.maxWidth);
+                  return sizeClass.isCompact
+                      ? _buildCompact(context, docState, session, viewDoc)
+                      : _buildWide(context, docState, session, viewDoc, sizeClass);
+                },
+              ),
             ),
           ),
         ),
@@ -123,73 +308,91 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     );
   }
 
+  Widget _center(EditSession session, PdfDocument viewDoc, {required bool wide}) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: _mode == _Mode.organize
+          ? PageOrganizer(
+              key: const ValueKey('organize'),
+              document: viewDoc,
+              onInsertPdf: (index) => _queueInsertPdf(null, index: index),
+              onExtract: (ids) => extractPages(ref, context, ids),
+              onDone: () => _setMode(_Mode.view),
+            )
+          : Stack(
+              key: const ValueKey('view'),
+              children: [
+                Positioned.fill(child: PdfCanvas(document: viewDoc, viewId: session.viewId, viewer: _viewer)),
+                if (wide)
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: _ZoomPill(viewer: _viewer, pageCount: session.pageCount),
+                  ),
+              ],
+            ),
+    );
+  }
+
   // ---------------------------------------------------------------- Masaüstü / tablet
 
-  Widget _buildWide(BuildContext context, EditSession session, PdfDocument document, WindowSizeClass sizeClass) {
+  Widget _buildWide(
+    BuildContext context,
+    DocumentState docState,
+    EditSession session,
+    PdfDocument viewDoc,
+    WindowSizeClass sizeClass,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final showThumbnails = _showThumbnails ?? sizeClass.isExpanded;
+    final showThumbnails = _mode == _Mode.view && (_showThumbnails ?? sizeClass.isExpanded);
+    final tool = ref.watch(editorToolProvider);
+    final hasSelection = ref.watch(overlaySelectionProvider) != null;
+    // Sağ panel: bir araç ya da seçim varsa otomatik açılır.
+    final showPanel = _mode == _Mode.view && (_showPanel || tool != EditorTool.select || hasSelection);
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
             _DesktopToolbar(
-              title: session.primary.fileName,
-              viewer: _viewer,
-              pageCount: session.pageCount,
+              session: session,
+              docState: docState,
+              mode: _mode,
               thumbnailsVisible: showThumbnails,
-              infoVisible: _showInfo,
+              panelVisible: showPanel,
               onClose: _closeDocument,
               onToggleThumbnails: () => setState(() => _showThumbnails = !showThumbnails),
-              onToggleInfo: () => setState(() => _showInfo = !_showInfo),
+              onTogglePanel: () => setState(() => _showPanel = !_showPanel),
+              onToggleOrganize: () => _setMode(_mode == _Mode.view ? _Mode.organize : _Mode.view),
+              onUndo: _controller.undo,
+              onRedo: _controller.redo,
+              onSave: () => saveDocument(ref, context),
+              onSaveAs: () => saveDocumentAs(ref, context),
+              tools: AnnotationToolButtons(
+                onInsertImage: () => _insertImage(session, viewDoc),
+                onInsertSignature: () => _insertSignature(session, viewDoc),
+              ),
             ),
-            const Divider(height: 1),
+            if (docState.busy != null) const LinearProgressIndicator(minHeight: 2) else const Divider(height: 1),
             Expanded(
               child: Row(
                 children: [
-                  // Sol panel: küçük resimler (yumuşak açılıp kapanır)
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
+                  _SidePanel(
+                    visible: showThumbnails,
                     alignment: Alignment.centerLeft,
-                    child: showThumbnails
-                        ? Row(
-                            children: [
-                              ColoredBox(
-                                color: scheme.surfaceContainerLow,
-                                child: ThumbnailSidebar(
-                                  document: document,
-                                  pageCount: session.pageCount,
-                                  viewer: _viewer,
-                                ),
-                              ),
-                              const VerticalDivider(width: 1),
-                            ],
-                          )
-                        : const SizedBox.shrink(),
+                    width: ThumbnailSidebar.width,
+                    color: scheme.surfaceContainerLow,
+                    child: ThumbnailSidebar(document: viewDoc, pageCount: session.pageCount, viewer: _viewer),
                   ),
-                  Expanded(
-                    child: PdfCanvas(document: document, sourceId: session.primarySourceId, viewer: _viewer),
-                  ),
-                  // Sağ panel: özellikler / belge bilgisi
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
+                  Expanded(child: _center(session, viewDoc, wide: true)),
+                  _SidePanel(
+                    visible: showPanel,
                     alignment: Alignment.centerRight,
-                    child: _showInfo
-                        ? Row(
-                            children: [
-                              const VerticalDivider(width: 1),
-                              SizedBox(
-                                width: 280,
-                                child: ColoredBox(
-                                  color: scheme.surfaceContainerLow,
-                                  child: DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
-                                ),
-                              ),
-                            ],
-                          )
-                        : const SizedBox.shrink(),
+                    width: 288,
+                    color: scheme.surfaceContainerLow,
+                    child: tool != EditorTool.select || hasSelection
+                        ? const ToolOptionsPanel()
+                        : DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
                   ),
                 ],
               ),
@@ -202,53 +405,220 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   // ---------------------------------------------------------------- Telefon
 
-  Widget _buildCompact(BuildContext context, EditSession session, PdfDocument document) {
+  Widget _buildCompact(BuildContext context, DocumentState docState, EditSession session, PdfDocument viewDoc) {
     final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          tooltip: l10n.viewerCloseDocument,
-          icon: const Icon(Icons.arrow_back),
-          onPressed: _closeDocument,
-        ),
-        title: Text(session.primary.fileName, overflow: TextOverflow.ellipsis),
+        leading: IconButton(tooltip: l10n.viewerCloseDocument, icon: const Icon(Icons.arrow_back), onPressed: _closeDocument),
+        title: _Title(session: session, dirty: docState.isDirty),
         titleTextStyle: Theme.of(context).textTheme.titleMedium,
         actions: [
           IconButton(
-            tooltip: l10n.viewerDocumentInfo,
-            icon: const Icon(Icons.info_outline),
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              useSafeArea: true,
-              builder: (_) => DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
+            tooltip: l10n.actionUndo,
+            icon: const Icon(Icons.undo),
+            onPressed: docState.canUndo ? _controller.undo : null,
+          ),
+          IconButton(
+            tooltip: l10n.actionRedo,
+            icon: const Icon(Icons.redo),
+            onPressed: docState.canRedo ? _controller.redo : null,
+          ),
+          IconButton(tooltip: l10n.actionSave, icon: const Icon(Icons.save_outlined), onPressed: () => saveDocument(ref, context)),
+          PopupMenuButton<String>(
+            onSelected: (value) => switch (value) {
+              'info' => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                useSafeArea: true,
+                builder: (_) => DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
+              ),
+              _ => null,
+            },
+            itemBuilder: (context) => [PopupMenuItem(value: 'info', child: Text(l10n.viewerDocumentInfo))],
+          ),
+        ],
+        bottom: docState.busy != null
+            ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
+            : null,
+      ),
+      body: _center(session, viewDoc, wide: false),
+      bottomNavigationBar: _mode == _Mode.organize
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Araç şeridi: ihtiyaç olunca açılır
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: _showToolStrip
+                      ? Material(
+                          color: scheme.surfaceContainer,
+                          child: SafeArea(
+                            top: false,
+                            bottom: false,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    child: AnnotationToolButtons(
+                                      onInsertImage: () => _insertImage(session, viewDoc),
+                                      onInsertSignature: () => _insertSignature(session, viewDoc),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: l10n.toolOptions,
+                                  icon: const Icon(Icons.tune),
+                                  onPressed: () => showModalBottomSheet<void>(
+                                    context: context,
+                                    showDragHandle: true,
+                                    useSafeArea: true,
+                                    builder: (_) => const ToolOptionsPanel(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+                BottomAppBar(
+                  height: 64,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: l10n.viewerPages,
+                        icon: const Icon(Icons.grid_view_rounded),
+                        onPressed: () => showThumbnailGridSheet(
+                          context,
+                          document: viewDoc,
+                          pageCount: session.pageCount,
+                          viewer: _viewer,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.pagesOrganize,
+                        icon: const Icon(Icons.auto_awesome_motion_outlined),
+                        onPressed: () => _setMode(_Mode.organize),
+                      ),
+                      IconButton(
+                        tooltip: l10n.toolAnnotate,
+                        isSelected: _showToolStrip,
+                        icon: const Icon(Icons.edit_outlined),
+                        selectedIcon: const Icon(Icons.edit),
+                        onPressed: () {
+                          if (_showToolStrip) _resetTools();
+                          setState(() => _showToolStrip = !_showToolStrip);
+                        },
+                      ),
+                      const Spacer(),
+                      PageIndicator(viewer: _viewer, pageCount: session.pageCount),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Başlık + kaydedilmemiş değişiklik noktası.
+class _Title extends StatelessWidget {
+  const _Title({required this.session, required this.dirty});
+
+  final EditSession session;
+  final bool dirty;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: Text(session.primary.fileName, overflow: TextOverflow.ellipsis)),
+        if (dirty) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: AppLocalizations.of(context).unsavedMark,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
             ),
           ),
         ],
-      ),
-      body: PdfCanvas(document: document, sourceId: session.primarySourceId, viewer: _viewer),
-      // Başparmakla erişilebilen alt araç çubuğu
-      bottomNavigationBar: BottomAppBar(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ],
+    );
+  }
+}
+
+/// Açılıp kapanırken yumuşakça kayan yan panel.
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({
+    required this.visible,
+    required this.alignment,
+    required this.width,
+    required this.color,
+    required this.child,
+  });
+
+  final bool visible;
+  final Alignment alignment;
+  final double width;
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = const VerticalDivider(width: 1);
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: alignment,
+      child: visible
+          ? Row(
+              children: [
+                if (alignment == Alignment.centerRight) divider,
+                SizedBox(width: width, child: ColoredBox(color: color, child: child)),
+                if (alignment == Alignment.centerLeft) divider,
+              ],
+            )
+          : const SizedBox(height: double.infinity),
+    );
+  }
+}
+
+/// Masaüstü: belgenin sağ altında yüzen yakınlaştırma kontrolü.
+class _ZoomPill extends StatelessWidget {
+  const _ZoomPill({required this.viewer, required this.pageCount});
+
+  final ViewerState viewer;
+  final int pageCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Card(
+      elevation: 3,
+      shape: const StadiumBorder(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
+            IconButton(tooltip: '${l10n.viewerZoomOut} (Ctrl −)', icon: const Icon(Icons.remove), onPressed: viewer.zoomOut),
+            PageIndicator(viewer: viewer, pageCount: pageCount),
+            IconButton(tooltip: '${l10n.viewerZoomIn} (Ctrl +)', icon: const Icon(Icons.add), onPressed: viewer.zoomIn),
             IconButton(
-              tooltip: l10n.viewerPages,
-              icon: const Icon(Icons.grid_view_rounded),
-              onPressed: () => showThumbnailGridSheet(
-                context,
-                document: document,
-                pageCount: session.pageCount,
-                viewer: _viewer,
-              ),
+              tooltip: '${l10n.viewerFitPage} (Ctrl+0)',
+              icon: const Icon(Icons.fit_screen_outlined),
+              onPressed: viewer.fitPage,
             ),
-            const Spacer(),
-            IconButton(tooltip: l10n.viewerZoomOut, icon: const Icon(Icons.zoom_out), onPressed: _viewer.zoomOut),
-            PageIndicator(viewer: _viewer, pageCount: session.pageCount),
-            IconButton(tooltip: l10n.viewerZoomIn, icon: const Icon(Icons.zoom_in), onPressed: _viewer.zoomIn),
-            const Spacer(),
-            IconButton(tooltip: l10n.viewerFitPage, icon: const Icon(Icons.fit_screen_outlined), onPressed: _viewer.fitPage),
           ],
         ),
       ),
@@ -259,29 +629,42 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 /// Masaüstü üst araç çubuğu.
 class _DesktopToolbar extends StatelessWidget {
   const _DesktopToolbar({
-    required this.title,
-    required this.viewer,
-    required this.pageCount,
+    required this.session,
+    required this.docState,
+    required this.mode,
     required this.thumbnailsVisible,
-    required this.infoVisible,
+    required this.panelVisible,
     required this.onClose,
     required this.onToggleThumbnails,
-    required this.onToggleInfo,
+    required this.onTogglePanel,
+    required this.onToggleOrganize,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onSave,
+    required this.onSaveAs,
+    required this.tools,
   });
 
-  final String title;
-  final ViewerState viewer;
-  final int pageCount;
+  final EditSession session;
+  final DocumentState docState;
+  final _Mode mode;
   final bool thumbnailsVisible;
-  final bool infoVisible;
+  final bool panelVisible;
   final VoidCallback onClose;
   final VoidCallback onToggleThumbnails;
-  final VoidCallback onToggleInfo;
+  final VoidCallback onTogglePanel;
+  final VoidCallback onToggleOrganize;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+  final VoidCallback onSave;
+  final VoidCallback onSaveAs;
+  final Widget tools;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final organizing = mode == _Mode.organize;
     return Material(
       color: theme.colorScheme.surface,
       child: SizedBox(
@@ -296,27 +679,83 @@ class _DesktopToolbar extends StatelessWidget {
                 isSelected: thumbnailsVisible,
                 icon: const Icon(Icons.view_sidebar_outlined),
                 selectedIcon: const Icon(Icons.view_sidebar),
-                onPressed: onToggleThumbnails,
+                onPressed: organizing ? null : onToggleThumbnails,
               ),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(title, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+              Flexible(
+                child: DefaultTextStyle.merge(
+                  style: theme.textTheme.titleMedium,
+                  child: _Title(session: session, dirty: docState.isDirty),
+                ),
               ),
-              IconButton(tooltip: '${l10n.viewerZoomOut} (Ctrl −)', icon: const Icon(Icons.zoom_out), onPressed: viewer.zoomOut),
-              PageIndicator(viewer: viewer, pageCount: pageCount),
-              IconButton(tooltip: '${l10n.viewerZoomIn} (Ctrl +)', icon: const Icon(Icons.zoom_in), onPressed: viewer.zoomIn),
+              const SizedBox(width: 8),
               IconButton(
-                tooltip: '${l10n.viewerFitPage} (Ctrl+0)',
-                icon: const Icon(Icons.fit_screen_outlined),
-                onPressed: viewer.fitPage,
+                tooltip: '${l10n.actionUndo} (Ctrl+Z)',
+                icon: const Icon(Icons.undo),
+                onPressed: docState.canUndo ? onUndo : null,
               ),
-              const SizedBox(width: 8),
+              IconButton(
+                tooltip: '${l10n.actionRedo} (Ctrl+Y)',
+                icon: const Icon(Icons.redo),
+                onPressed: docState.canRedo ? onRedo : null,
+              ),
+              const SizedBox(height: 24, child: VerticalDivider(width: 16)),
+              // Araçlar dar pencerede yatay kaydırılır
+              Flexible(
+                flex: 3,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: organizing ? 0.35 : 1,
+                  child: IgnorePointer(
+                    ignoring: organizing,
+                    child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: tools),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24, child: VerticalDivider(width: 16)),
+              IconButton(
+                tooltip: l10n.pagesOrganize,
+                isSelected: organizing,
+                icon: const Icon(Icons.auto_awesome_motion_outlined),
+                selectedIcon: const Icon(Icons.auto_awesome_motion),
+                onPressed: onToggleOrganize,
+              ),
+              const SizedBox(width: 4),
+              // Kaydet + açılır menüde "Farklı kaydet"
+              MenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    leadingIcon: const Icon(Icons.save_as_outlined),
+                    shortcut: const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true),
+                    onPressed: onSaveAs,
+                    child: Text(l10n.actionSaveAs),
+                  ),
+                ],
+                builder: (context, controller, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: '${l10n.actionSave} (Ctrl+S)',
+                      child: FilledButton.icon(
+                        onPressed: onSave,
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(l10n.actionSave),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.actionSaveAs,
+                      icon: const Icon(Icons.arrow_drop_down),
+                      onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+                    ),
+                  ],
+                ),
+              ),
               IconButton(
                 tooltip: l10n.viewerDocumentInfo,
-                isSelected: infoVisible,
+                isSelected: panelVisible,
                 icon: const Icon(Icons.info_outline),
                 selectedIcon: const Icon(Icons.info),
-                onPressed: onToggleInfo,
+                onPressed: organizing ? null : onTogglePanel,
               ),
             ],
           ),

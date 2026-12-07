@@ -364,6 +364,408 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Lisanslar'**
   String get aboutLicenses;
+
+  /// No description provided for @actionSave.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydet'**
+  String get actionSave;
+
+  /// No description provided for @actionSaveAs.
+  ///
+  /// In tr, this message translates to:
+  /// **'Farklı kaydet'**
+  String get actionSaveAs;
+
+  /// No description provided for @actionSaveCopy.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kopya olarak kaydet'**
+  String get actionSaveCopy;
+
+  /// No description provided for @actionOverwrite.
+  ///
+  /// In tr, this message translates to:
+  /// **'Üzerine yaz'**
+  String get actionOverwrite;
+
+  /// No description provided for @actionDontSave.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydetme'**
+  String get actionDontSave;
+
+  /// No description provided for @actionDelete.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sil'**
+  String get actionDelete;
+
+  /// No description provided for @actionDone.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bitti'**
+  String get actionDone;
+
+  /// No description provided for @actionUndo.
+  ///
+  /// In tr, this message translates to:
+  /// **'Geri al'**
+  String get actionUndo;
+
+  /// No description provided for @actionRedo.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yinele'**
+  String get actionRedo;
+
+  /// No description provided for @actionEdit.
+  ///
+  /// In tr, this message translates to:
+  /// **'Düzenle'**
+  String get actionEdit;
+
+  /// No description provided for @actionAdd.
+  ///
+  /// In tr, this message translates to:
+  /// **'Ekle'**
+  String get actionAdd;
+
+  /// No description provided for @unsavedMark.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedilmemiş değişiklikler var'**
+  String get unsavedMark;
+
+  /// No description provided for @saveOverwriteTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Orijinal dosyanın üzerine yazılsın mı?'**
+  String get saveOverwriteTitle;
+
+  /// No description provided for @saveOverwriteMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'{fileName} dosyası değiştirilecek. Bu işlem geri alınamaz.'**
+  String saveOverwriteMessage(String fileName);
+
+  /// No description provided for @saveEncryptedWarning.
+  ///
+  /// In tr, this message translates to:
+  /// **'Not: Bu belge şifreliydi. Kaydedilen dosya şifresiz olacak.'**
+  String get saveEncryptedWarning;
+
+  /// No description provided for @unsavedTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Değişiklikler kaydedilsin mi?'**
+  String get unsavedTitle;
+
+  /// No description provided for @unsavedMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'{fileName} dosyasında kaydedilmemiş değişiklikler var.'**
+  String unsavedMessage(String fileName);
+
+  /// No description provided for @savingDocument.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydediliyor…'**
+  String get savingDocument;
+
+  /// No description provided for @savedMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedildi'**
+  String get savedMessage;
+
+  /// No description provided for @saveFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedilemedi'**
+  String get saveFailed;
+
+  /// No description provided for @saveFailedLocked.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedilemedi: dosya başka bir uygulamada açık olabilir. Kopya olarak kaydetmeyi deneyin.'**
+  String get saveFailedLocked;
+
+  /// No description provided for @saveCannotOverwriteOpen.
+  ///
+  /// In tr, this message translates to:
+  /// **'Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.'**
+  String get saveCannotOverwriteOpen;
+
+  /// No description provided for @exportedMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'{fileName} oluşturuldu'**
+  String exportedMessage(String fileName);
+
+  /// No description provided for @pagesOrganize.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfaları düzenle'**
+  String get pagesOrganize;
+
+  /// No description provided for @pagesSelectAll.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tümünü seç'**
+  String get pagesSelectAll;
+
+  /// No description provided for @pagesClearSelection.
+  ///
+  /// In tr, this message translates to:
+  /// **'Seçimi kaldır'**
+  String get pagesClearSelection;
+
+  /// No description provided for @pagesRotateLeft.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sola döndür'**
+  String get pagesRotateLeft;
+
+  /// No description provided for @pagesRotateRight.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sağa döndür'**
+  String get pagesRotateRight;
+
+  /// No description provided for @pagesDelete.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfaları sil'**
+  String get pagesDelete;
+
+  /// No description provided for @pagesExtract.
+  ///
+  /// In tr, this message translates to:
+  /// **'Ayrı PDF olarak kaydet'**
+  String get pagesExtract;
+
+  /// No description provided for @pagesInsertPdf.
+  ///
+  /// In tr, this message translates to:
+  /// **'PDF ekle (birleştir)'**
+  String get pagesInsertPdf;
+
+  /// No description provided for @pagesSelected.
+  ///
+  /// In tr, this message translates to:
+  /// **'{count, plural, =1{1 sayfa seçili} other{{count} sayfa seçili}}'**
+  String pagesSelected(int count);
+
+  /// No description provided for @pagesCannotDeleteAll.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belgede en az bir sayfa kalmalı'**
+  String get pagesCannotDeleteAll;
+
+  /// No description provided for @pagesDragHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıralamak için sayfaları sürükleyin'**
+  String get pagesDragHint;
+
+  /// No description provided for @mergingDocument.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belge ekleniyor…'**
+  String get mergingDocument;
+
+  /// No description provided for @toolSelect.
+  ///
+  /// In tr, this message translates to:
+  /// **'Seç ve taşı'**
+  String get toolSelect;
+
+  /// No description provided for @toolHighlight.
+  ///
+  /// In tr, this message translates to:
+  /// **'Vurgula'**
+  String get toolHighlight;
+
+  /// No description provided for @toolUnderline.
+  ///
+  /// In tr, this message translates to:
+  /// **'Altını çiz'**
+  String get toolUnderline;
+
+  /// No description provided for @toolStrikeout.
+  ///
+  /// In tr, this message translates to:
+  /// **'Üstünü çiz'**
+  String get toolStrikeout;
+
+  /// No description provided for @toolInk.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kalem'**
+  String get toolInk;
+
+  /// No description provided for @toolNote.
+  ///
+  /// In tr, this message translates to:
+  /// **'Not'**
+  String get toolNote;
+
+  /// No description provided for @toolText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metin'**
+  String get toolText;
+
+  /// No description provided for @toolImage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resim'**
+  String get toolImage;
+
+  /// No description provided for @toolSignature.
+  ///
+  /// In tr, this message translates to:
+  /// **'İmza'**
+  String get toolSignature;
+
+  /// No description provided for @toolAnnotate.
+  ///
+  /// In tr, this message translates to:
+  /// **'İşaretle'**
+  String get toolAnnotate;
+
+  /// No description provided for @toolColor.
+  ///
+  /// In tr, this message translates to:
+  /// **'Renk'**
+  String get toolColor;
+
+  /// No description provided for @toolThickness.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kalınlık'**
+  String get toolThickness;
+
+  /// No description provided for @toolFontSize.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yazı boyutu'**
+  String get toolFontSize;
+
+  /// No description provided for @toolOptions.
+  ///
+  /// In tr, this message translates to:
+  /// **'Araç seçenekleri'**
+  String get toolOptions;
+
+  /// No description provided for @toolHintInk.
+  ///
+  /// In tr, this message translates to:
+  /// **'Çizmek için sürükleyin'**
+  String get toolHintInk;
+
+  /// No description provided for @toolHintMarkup.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metnin üzerinden sürükleyin'**
+  String get toolHintMarkup;
+
+  /// No description provided for @toolHintTap.
+  ///
+  /// In tr, this message translates to:
+  /// **'Eklemek için sayfaya dokunun'**
+  String get toolHintTap;
+
+  /// No description provided for @noteTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Not'**
+  String get noteTitle;
+
+  /// No description provided for @noteHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Notunuzu yazın'**
+  String get noteHint;
+
+  /// No description provided for @textTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metin'**
+  String get textTitle;
+
+  /// No description provided for @textHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metninizi yazın'**
+  String get textHint;
+
+  /// No description provided for @overlayDelete.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sil'**
+  String get overlayDelete;
+
+  /// No description provided for @imageTooLarge.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resim açılamadı'**
+  String get imageTooLarge;
+
+  /// No description provided for @signatureTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'İmza'**
+  String get signatureTitle;
+
+  /// No description provided for @signatureNew.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yeni imza'**
+  String get signatureNew;
+
+  /// No description provided for @signatureDrawHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Parmağınız, fareniz veya kaleminizle imzalayın'**
+  String get signatureDrawHint;
+
+  /// No description provided for @signatureClear.
+  ///
+  /// In tr, this message translates to:
+  /// **'Temizle'**
+  String get signatureClear;
+
+  /// No description provided for @signatureSaveForLater.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sonra kullanmak için kaydet'**
+  String get signatureSaveForLater;
+
+  /// No description provided for @signatureUse.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kullan'**
+  String get signatureUse;
+
+  /// No description provided for @signatureSaved.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kayıtlı imzalar'**
+  String get signatureSaved;
+
+  /// No description provided for @signatureNone.
+  ///
+  /// In tr, this message translates to:
+  /// **'Henüz kayıtlı imza yok'**
+  String get signatureNone;
+
+  /// No description provided for @signatureDelete.
+  ///
+  /// In tr, this message translates to:
+  /// **'İmzayı sil'**
+  String get signatureDelete;
 }
 
 class _AppLocalizationsDelegate

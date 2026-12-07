@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:pdfree/core/errors/app_failure.dart';
+import 'package:pdfree/core/pdf/export/export_plan.dart';
 import 'package:pdfree/core/pdf/models/source_document.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
 
@@ -20,6 +21,8 @@ class FakePdfEngine implements PdfEngine {
   final List<String> openedIds = [];
   final List<String> closedIds = [];
   final List<PasswordRequest> passwordRequests = [];
+  final Map<String, List<PageSpec>> views = {};
+  final List<ExportPlan> exportedPlans = [];
   int _next = 0;
 
   @override
@@ -50,4 +53,22 @@ class FakePdfEngine implements PdfEngine {
 
   @override
   Future<void> close(String sourceId) async => closedIds.add(sourceId);
+
+  @override
+  Future<void> createView(String viewId) async => views[viewId] = [];
+
+  @override
+  void updateView(String viewId, List<PageSpec> pages) => views[viewId] = pages;
+
+  @override
+  Future<void> disposeView(String viewId) async => views.remove(viewId);
+
+  @override
+  Future<String> exportToTemp(ExportPlan plan, {required String nearPath}) async {
+    exportedPlans.add(plan);
+    // Gerçek bir PDF yazmak yerine kaynağı kopyalar (yeniden açılabilsin diye).
+    final temp = '$nearPath.fake.tmp';
+    await File(temp).writeAsBytes(await File(nearPath).exists() ? await File(nearPath).readAsBytes() : const []);
+    return temp;
+  }
 }

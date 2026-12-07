@@ -156,4 +156,223 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get aboutLicenses => 'Lisanslar';
+
+  @override
+  String get actionSave => 'Kaydet';
+
+  @override
+  String get actionSaveAs => 'Farklı kaydet';
+
+  @override
+  String get actionSaveCopy => 'Kopya olarak kaydet';
+
+  @override
+  String get actionOverwrite => 'Üzerine yaz';
+
+  @override
+  String get actionDontSave => 'Kaydetme';
+
+  @override
+  String get actionDelete => 'Sil';
+
+  @override
+  String get actionDone => 'Bitti';
+
+  @override
+  String get actionUndo => 'Geri al';
+
+  @override
+  String get actionRedo => 'Yinele';
+
+  @override
+  String get actionEdit => 'Düzenle';
+
+  @override
+  String get actionAdd => 'Ekle';
+
+  @override
+  String get unsavedMark => 'Kaydedilmemiş değişiklikler var';
+
+  @override
+  String get saveOverwriteTitle => 'Orijinal dosyanın üzerine yazılsın mı?';
+
+  @override
+  String saveOverwriteMessage(String fileName) {
+    return '$fileName dosyası değiştirilecek. Bu işlem geri alınamaz.';
+  }
+
+  @override
+  String get saveEncryptedWarning =>
+      'Not: Bu belge şifreliydi. Kaydedilen dosya şifresiz olacak.';
+
+  @override
+  String get unsavedTitle => 'Değişiklikler kaydedilsin mi?';
+
+  @override
+  String unsavedMessage(String fileName) {
+    return '$fileName dosyasında kaydedilmemiş değişiklikler var.';
+  }
+
+  @override
+  String get savingDocument => 'Kaydediliyor…';
+
+  @override
+  String get savedMessage => 'Kaydedildi';
+
+  @override
+  String get saveFailed => 'Kaydedilemedi';
+
+  @override
+  String get saveFailedLocked =>
+      'Kaydedilemedi: dosya başka bir uygulamada açık olabilir. Kopya olarak kaydetmeyi deneyin.';
+
+  @override
+  String get saveCannotOverwriteOpen =>
+      'Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.';
+
+  @override
+  String exportedMessage(String fileName) {
+    return '$fileName oluşturuldu';
+  }
+
+  @override
+  String get pagesOrganize => 'Sayfaları düzenle';
+
+  @override
+  String get pagesSelectAll => 'Tümünü seç';
+
+  @override
+  String get pagesClearSelection => 'Seçimi kaldır';
+
+  @override
+  String get pagesRotateLeft => 'Sola döndür';
+
+  @override
+  String get pagesRotateRight => 'Sağa döndür';
+
+  @override
+  String get pagesDelete => 'Sayfaları sil';
+
+  @override
+  String get pagesExtract => 'Ayrı PDF olarak kaydet';
+
+  @override
+  String get pagesInsertPdf => 'PDF ekle (birleştir)';
+
+  @override
+  String pagesSelected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sayfa seçili',
+      one: '1 sayfa seçili',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pagesCannotDeleteAll => 'Belgede en az bir sayfa kalmalı';
+
+  @override
+  String get pagesDragHint => 'Sıralamak için sayfaları sürükleyin';
+
+  @override
+  String get mergingDocument => 'Belge ekleniyor…';
+
+  @override
+  String get toolSelect => 'Seç ve taşı';
+
+  @override
+  String get toolHighlight => 'Vurgula';
+
+  @override
+  String get toolUnderline => 'Altını çiz';
+
+  @override
+  String get toolStrikeout => 'Üstünü çiz';
+
+  @override
+  String get toolInk => 'Kalem';
+
+  @override
+  String get toolNote => 'Not';
+
+  @override
+  String get toolText => 'Metin';
+
+  @override
+  String get toolImage => 'Resim';
+
+  @override
+  String get toolSignature => 'İmza';
+
+  @override
+  String get toolAnnotate => 'İşaretle';
+
+  @override
+  String get toolColor => 'Renk';
+
+  @override
+  String get toolThickness => 'Kalınlık';
+
+  @override
+  String get toolFontSize => 'Yazı boyutu';
+
+  @override
+  String get toolOptions => 'Araç seçenekleri';
+
+  @override
+  String get toolHintInk => 'Çizmek için sürükleyin';
+
+  @override
+  String get toolHintMarkup => 'Metnin üzerinden sürükleyin';
+
+  @override
+  String get toolHintTap => 'Eklemek için sayfaya dokunun';
+
+  @override
+  String get noteTitle => 'Not';
+
+  @override
+  String get noteHint => 'Notunuzu yazın';
+
+  @override
+  String get textTitle => 'Metin';
+
+  @override
+  String get textHint => 'Metninizi yazın';
+
+  @override
+  String get overlayDelete => 'Sil';
+
+  @override
+  String get imageTooLarge => 'Resim açılamadı';
+
+  @override
+  String get signatureTitle => 'İmza';
+
+  @override
+  String get signatureNew => 'Yeni imza';
+
+  @override
+  String get signatureDrawHint =>
+      'Parmağınız, fareniz veya kaleminizle imzalayın';
+
+  @override
+  String get signatureClear => 'Temizle';
+
+  @override
+  String get signatureSaveForLater => 'Sonra kullanmak için kaydet';
+
+  @override
+  String get signatureUse => 'Kullan';
+
+  @override
+  String get signatureSaved => 'Kayıtlı imzalar';
+
+  @override
+  String get signatureNone => 'Henüz kayıtlı imza yok';
+
+  @override
+  String get signatureDelete => 'İmzayı sil';
 }

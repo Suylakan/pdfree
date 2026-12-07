@@ -31,3 +31,14 @@ final class OpenFailedFailure extends AppFailure {
   @override
   String toString() => 'OpenFailedFailure($cause)';
 }
+
+/// Kaydetme başarısız. [fileLocked]: hedef dosya başka bir uygulamada açık olabilir.
+/// Düzenlemeler korunur.
+final class SaveFailedFailure extends AppFailure {
+  const SaveFailedFailure(this.cause, {this.fileLocked = false});
+  final Object cause;
+  final bool fileLocked;
+
+  @override
+  String toString() => 'SaveFailedFailure($cause, locked: $fileLocked)';
+}

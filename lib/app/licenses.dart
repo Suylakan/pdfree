@@ -7,5 +7,7 @@ void registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
     final pdfium = await rootBundle.loadString('assets/licenses/pdfium.txt');
     yield LicenseEntryWithLineBreaks(const ['PDFium'], pdfium);
+    final noto = await rootBundle.loadString('assets/licenses/noto_sans_ofl.txt');
+    yield LicenseEntryWithLineBreaks(const ['Noto Sans'], noto);
   });
 }
