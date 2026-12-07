@@ -1,0 +1,56 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "PDFree",
+  "homeTagline": "Free. No watermarks. Entirely on your device.",
+  "homeOpenPdf": "Open PDF",
+  "homeDropHint": "or drop a PDF file here",
+  "homeRecentFiles": "Recent files",
+  "homeNoRecentFiles": "No files opened yet",
+  "homeClearRecent": "Clear list",
+  "homeRemoveRecent": "Remove from list",
+  "homeFileMissing": "File not found. It may have been moved or deleted.",
+
+  "openingDocument": "Opening document…",
+  "errorOpenFailed": "Could not open the file",
+  "errorNotPdf": "This file is not a valid PDF",
+  "errorDropNotPdf": "Only PDF files can be opened",
+
+  "passwordTitle": "Protected document",
+  "passwordMessage": "{fileName} is password protected. Enter the password to open it.",
+  "passwordLabel": "Password",
+  "passwordWrong": "Wrong password. Try again.",
+  "passwordShow": "Show password",
+  "passwordHide": "Hide password",
+
+  "actionOpen": "Open",
+  "actionCancel": "Cancel",
+  "actionClose": "Close",
+
+  "viewerZoomIn": "Zoom in",
+  "viewerZoomOut": "Zoom out",
+  "viewerFitPage": "Fit page",
+  "viewerPages": "Pages",
+  "viewerPageIndicator": "{current} / {total}",
+  "viewerGoToPage": "Go to page",
+  "viewerCloseDocument": "Close document",
+  "viewerDocumentInfo": "Document info",
+  "viewerShowThumbnails": "Show thumbnails",
+  "viewerHideThumbnails": "Hide thumbnails",
+
+  "infoFileName": "File name",
+  "infoLocation": "Location",
+  "infoPageCount": "Pages",
+  "infoFileSize": "Size",
+  "infoEncrypted": "Encrypted",
+  "yes": "Yes",
+  "no": "No",
+
+  "pageCount": "{count, plural, =1{1 page} other{{count} pages}}",
+
+  "settingsTheme": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "aboutLicenses": "Licenses"
+}

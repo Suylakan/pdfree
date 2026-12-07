@@ -1,0 +1,63 @@
+{
+  "@@locale": "tr",
+
+  "appTitle": "PDFree",
+  "@appTitle": { "description": "Uygulama adı" },
+
+  "homeTagline": "Ücretsiz. Filigransız. Tamamen cihazınızda.",
+  "homeOpenPdf": "PDF Aç",
+  "homeDropHint": "veya PDF dosyasını buraya sürükleyin",
+  "homeRecentFiles": "Son açılanlar",
+  "homeNoRecentFiles": "Henüz açılmış bir dosya yok",
+  "homeClearRecent": "Listeyi temizle",
+  "homeRemoveRecent": "Listeden kaldır",
+  "homeFileMissing": "Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.",
+
+  "openingDocument": "Belge açılıyor…",
+  "errorOpenFailed": "Dosya açılamadı",
+  "errorNotPdf": "Bu dosya geçerli bir PDF değil",
+  "errorDropNotPdf": "Yalnızca PDF dosyaları açılabilir",
+
+  "passwordTitle": "Şifreli belge",
+  "passwordMessage": "{fileName} dosyası şifreli. Açmak için şifreyi girin.",
+  "@passwordMessage": { "placeholders": { "fileName": { "type": "String" } } },
+  "passwordLabel": "Şifre",
+  "passwordWrong": "Şifre yanlış. Tekrar deneyin.",
+  "passwordShow": "Şifreyi göster",
+  "passwordHide": "Şifreyi gizle",
+
+  "actionOpen": "Aç",
+  "actionCancel": "İptal",
+  "actionClose": "Kapat",
+
+  "viewerZoomIn": "Yakınlaştır",
+  "viewerZoomOut": "Uzaklaştır",
+  "viewerFitPage": "Sayfaya sığdır",
+  "viewerPages": "Sayfalar",
+  "viewerPageIndicator": "{current} / {total}",
+  "@viewerPageIndicator": {
+    "placeholders": { "current": { "type": "int" }, "total": { "type": "int" } }
+  },
+  "viewerGoToPage": "Sayfaya git",
+  "viewerCloseDocument": "Belgeyi kapat",
+  "viewerDocumentInfo": "Belge bilgisi",
+  "viewerShowThumbnails": "Küçük resimleri göster",
+  "viewerHideThumbnails": "Küçük resimleri gizle",
+
+  "infoFileName": "Dosya adı",
+  "infoLocation": "Konum",
+  "infoPageCount": "Sayfa sayısı",
+  "infoFileSize": "Boyut",
+  "infoEncrypted": "Şifreli",
+  "yes": "Evet",
+  "no": "Hayır",
+
+  "pageCount": "{count, plural, =1{1 sayfa} other{{count} sayfa}}",
+  "@pageCount": { "placeholders": { "count": { "type": "int" } } },
+
+  "settingsTheme": "Tema",
+  "themeSystem": "Sistem",
+  "themeLight": "Açık",
+  "themeDark": "Koyu",
+  "aboutLicenses": "Lisanslar"
+}
