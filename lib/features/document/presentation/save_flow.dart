@@ -29,7 +29,8 @@ Future<bool> saveDocument(WidgetRef ref, BuildContext context) async {
   final controller = ref.read(documentControllerProvider.notifier);
   final session = controller.session;
   if (session == null || _isBusy(ref)) return false;
-  if (_isMobile) return saveDocumentAs(ref, context);
+  // Mobilde ve hiç kaydedilmemiş (taranan / resimlerden) belgede: yeni dosya seç.
+  if (_isMobile || controller.isUntitled) return saveDocumentAs(ref, context);
 
   final choice = await showDialog<_OverwriteChoice>(
     context: context,
@@ -57,7 +58,7 @@ Future<bool> _saveAs(WidgetRef ref, BuildContext context, {bool encryptionConfir
   if (!encryptionConfirmed && _hasEncryptedSource(session)) {
     if (!await _confirmUnprotectedSave(context) || !context.mounted) return false;
   }
-  final suggested = _isMobile ? session.primary.fileName : _copyName(session.primary.fileName);
+  final suggested = _isMobile || controller.isUntitled ? session.primary.fileName : _copyName(session.primary.fileName);
 
   final saved = await _exportAndSave(ref, context, fileName: suggested);
   if (saved == null) return false;
@@ -68,7 +69,7 @@ Future<bool> _saveAs(WidgetRef ref, BuildContext context, {bool encryptionConfir
   if (identical(controller.session, exported)) {
     // Masaüstünde yeni dosyayla çalışmaya devam et; mobilde yalnızca "kaydedildi" say.
     if (!_isMobile && uri.scheme == 'file') {
-      final failure = await controller.open(uri.toFilePath(), promptPassword: (_) async => null);
+      final failure = await controller.openSaved(uri.toFilePath());
       if (context.mounted) _report(context, failure, success: l10n.savedMessage);
       return failure == null;
     }
@@ -89,13 +90,13 @@ Future<void> extractPages(WidgetRef ref, BuildContext context, Set<String> pageI
   final fileName = '$base (sayfalar).pdf';
   final saved = await _exportAndSave(ref, context, fileName: fileName, pageIds: pageIds);
   if (saved == null || !context.mounted) return;
-  _report(context, null, success: AppLocalizations.of(context).exportedMessage(_displayName(saved.$1, fileName)));
+  _report(context, null, success: AppLocalizations.of(context).exportedMessage(displayNameOf(saved.$1, fileName)));
 }
 
 /// Kaydedilen dosyanın kullanıcıya gösterilecek adı.
 ///
 /// [Uri.pathSegments] zaten çözülmüştür; tekrar çözmek "%" içeren adlarda hata verir.
-String _displayName(Uri uri, String fallback) {
+String displayNameOf(Uri uri, String fallback) {
   if (uri.scheme == 'file') {
     final name = p.basename(uri.toFilePath());
     return name.isEmpty ? fallback : name;
@@ -110,12 +111,13 @@ String _displayName(Uri uri, String fallback) {
     if (colon >= 0) name = name.substring(colon + 1);
   }
   // Ad içermeyen adreslerde (ör. content://media/…/1234) önerilen adı göster.
-  return name.toLowerCase().endsWith('.pdf') ? name : fallback;
+  return name.contains('.') ? name : fallback;
 }
 
-/// Kaydedilecek sayfalardan biri şifreli bir dosyadan mı geliyor?
-/// Dışa aktarılan PDF şifresiz yazılır; kullanıcı önceden uyarılmalı.
+/// Kaydedilecek sayfalardan biri şifreli bir dosyadan geliyor ama çıktı şifresiz mi?
+/// (Belgeye şifre konmuşsa çıktı AES-256 ile korunur; uyarı gerekmez.)
 bool _hasEncryptedSource(EditSession session, {Set<String>? pageIds}) {
+  if (session.isProtected) return false;
   if (pageIds == null) return session.sources.values.any((s) => s.isEncrypted);
   return session.pages
       .where((page) => pageIds.contains(page.id))
@@ -166,26 +168,7 @@ Future<(Uri, EditSession)?> _exportAndSave(
         l10n.savingDocument,
         controller.exportToTemp(nearPath: p.join(staging.path, fileName), pageIds: pageIds),
       );
-      final file = File(temp);
-      final Uri? uri;
-      // Büyük dosyalar belleğe alınmadan parça parça yazılır (destekleniyorsa).
-      if (FilePicker.supportsSaveFileFromStream) {
-        uri = await FilePicker.saveFileFromStream(
-          fileName: fileName,
-          data: file.openRead().map(Uint8List.fromList),
-          mimeType: 'application/pdf',
-          windowsOptions: _windowsOptions,
-          linuxOptions: _linuxOptions,
-        );
-      } else {
-        uri = await FilePicker.saveFile(
-          fileName: fileName,
-          bytes: await file.readAsBytes(),
-          mimeType: 'application/pdf',
-          windowsOptions: _windowsOptions,
-          linuxOptions: _linuxOptions,
-        );
-      }
+      final uri = await saveFileWithPicker(path: temp, fileName: fileName);
       return uri == null ? null : (uri, exported);
     } catch (error) {
       if (context.mounted) _report(context, SaveFailedFailure(error, fileLocked: error is FileSystemException));
@@ -194,6 +177,39 @@ Future<(Uri, EditSession)?> _exportAndSave(
       if (staging != null) await _deleteQuietly(staging);
     }
   });
+}
+
+/// Hazır bir dosyayı ([path]) sistem kaydetme penceresiyle kullanıcının seçtiği yere yazar.
+/// İptal edilirse `null`. Büyük dosyalar belleğe alınmadan parça parça yazılır (destekleniyorsa).
+Future<Uri?> saveFileWithPicker({
+  required String path,
+  required String fileName,
+  String mimeType = 'application/pdf',
+}) async {
+  final file = File(path);
+  if (FilePicker.supportsSaveFileFromStream) {
+    return FilePicker.saveFileFromStream(
+      fileName: fileName,
+      data: file.openRead().map(Uint8List.fromList),
+      mimeType: mimeType,
+      windowsOptions: _windowsOptions,
+      linuxOptions: _linuxOptions,
+    );
+  }
+  return FilePicker.saveFile(
+    fileName: fileName,
+    bytes: await file.readAsBytes(),
+    mimeType: mimeType,
+    windowsOptions: _windowsOptions,
+    linuxOptions: _linuxOptions,
+  );
+}
+
+/// Kısa bilgi mesajı (alt çubuk).
+void showMessage(BuildContext context, String message, {Duration duration = const Duration(seconds: 4)}) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating, duration: duration));
 }
 
 Future<void> _deleteQuietly(Directory dir) async {
@@ -312,8 +328,30 @@ void _report(BuildContext context, AppFailure? failure, {String? success}) {
     );
 }
 
+/// Uzun işlemlerde engelleyici ilerleme penceresi; [task]'a verilen bildiriciye 0..1
+/// değer yazılırsa yüzdeli çubuk da gösterilir.
+///
+/// Pencere yalnızca iş 250 ms'den uzun sürerse açılır (kısa işlerde titreme olmasın).
+Future<T> runWithProgress<T>(
+  BuildContext context,
+  String message,
+  Future<T> Function(ValueNotifier<double?> progress) task,
+) async {
+  final progress = ValueNotifier<double?>(null);
+  try {
+    return await _withProgress(context, message, task(progress), progress: progress);
+  } finally {
+    progress.dispose();
+  }
+}
+
 /// Uzun işlemlerde engelleyici ilerleme penceresi.
-Future<T> _withProgress<T>(BuildContext context, String message, Future<T> task) async {
+Future<T> _withProgress<T>(
+  BuildContext context,
+  String message,
+  Future<T> task, {
+  ValueListenable<double?>? progress,
+}) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   var shown = false;
   Future<void>.delayed(const Duration(milliseconds: 250), () {
@@ -325,11 +363,27 @@ Future<T> _withProgress<T>(BuildContext context, String message, Future<T> task)
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          content: Row(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 3)),
-              const SizedBox(width: 16),
-              Expanded(child: Text(message)),
+              Row(
+                children: [
+                  const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+                  const SizedBox(width: 16),
+                  Expanded(child: Text(message)),
+                ],
+              ),
+              if (progress != null)
+                ValueListenableBuilder<double?>(
+                  valueListenable: progress,
+                  builder: (context, value, _) => value == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: LinearProgressIndicator(value: value.clamp(0.0, 1.0)),
+                        ),
+                ),
             ],
           ),
         ),

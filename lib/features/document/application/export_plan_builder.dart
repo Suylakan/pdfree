@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/pdf/export/export_plan.dart';
+import '../../../core/pdf/models/form_field.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../domain/edit_session.dart';
 import '../domain/page_ref.dart';
@@ -63,7 +64,14 @@ class ExportPlanBuilder {
       (await rootBundle.load(kTextBoxFontAsset)).buffer.asUint8List();
 
   /// [pageIds] verilirse yalnızca o sayfalar (oturumdaki sırayla) dışa aktarılır.
-  Future<ExportPlan> build(EditSession session, {Set<String>? pageIds}) async {
+  ///
+  /// [form] verilirse oturumdaki form değerleri ana belgenin alanlarına yazılır.
+  Future<ExportPlan> build(
+    EditSession session, {
+    Set<String>? pageIds,
+    FormInfo? form,
+    CompressionLevel compression = CompressionLevel.none,
+  }) async {
     final selected = pageIds == null ? session.pages : session.pages.where((p) => pageIds.contains(p.id)).toList();
     final pages = <ExportPage>[];
     var needsFont = false;
@@ -78,7 +86,15 @@ class ExportPlanBuilder {
         ExportPage(sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns, ops: ops),
       );
     }
-    return ExportPlan(pages: pages, fontBytes: needsFont ? await _loadFont() : null);
+    return ExportPlan(
+      pages: pages,
+      fontBytes: needsFont ? await _loadFont() : null,
+      // Yer imleri, form alanları ve belge bilgileri ana belgeden korunur.
+      baseSourceId: session.primarySourceId,
+      formEdits: form == null ? const [] : formEditsFor(form, session.formValues),
+      password: session.password,
+      compression: compression,
+    );
   }
 
   Future<ExportOp?> _toOp(EditSession session, PageRef page, PageOverlay overlay) async {
@@ -122,8 +138,12 @@ class ExportPlanBuilder {
     return TextOp(lines: lines, fontSize: box.fontSize, color: box.color);
   }
 
-  Future<ImageOp?> _imageOp(ImageOverlay box, ImageAsset asset) async {
-    final map = BoxMapping(box.rect, box.quarterTurns);
+  Future<ImageOp?> _imageOp(ImageOverlay box, ImageAsset asset) => imageOpFor(asset, box.rect, quarterTurns: box.quarterTurns);
+
+  /// [asset] resmini sayfa uzayındaki [rect] kutusuna (dönüşüyle) yerleştiren içerik.
+  /// JPEG olduğu gibi gömülür; diğer biçimler BGRA piksele çözülür. Çözülemezse `null`.
+  static Future<ImageOp?> imageOpFor(ImageAsset asset, Rect rect, {int quarterTurns = 0}) async {
+    final map = BoxMapping(rect, quarterTurns);
     final size = map.contentSize;
     Uint8List bytes;
     if (asset.isJpeg) {

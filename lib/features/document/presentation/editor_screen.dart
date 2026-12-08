@@ -77,6 +77,29 @@ class _ToolIntent extends Intent {
 
 enum _Mode { view, organize }
 
+/// Bir metin alanı odaktayken devre dışı kalan kısayol eylemi: tuş (harf, geri al,
+/// sil, Esc) işlenmeden metin alanına bırakılır.
+class _UnlessTyping<T extends Intent> extends Action<T> {
+  _UnlessTyping(this.onInvoke);
+
+  final void Function(T intent) onInvoke;
+
+  @override
+  bool isEnabled(T intent) => !isTypingInTextField();
+
+  @override
+  Object? invoke(T intent) {
+    onInvoke(intent);
+    return null;
+  }
+}
+
+/// Klavye odağı bir metin düzenleme alanında mı?
+bool isTypingInTextField() {
+  final context = FocusManager.instance.primaryFocus?.context;
+  return context != null && context.findAncestorStateOfType<EditableTextState>() != null;
+}
+
 /// Belge görüntüleme / düzenleme ekranı.
 ///
 /// Yerleşim genişliğe göre seçilir:
@@ -318,18 +341,16 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       _FitPageIntent: CallbackAction<_FitPageIntent>(onInvoke: (_) => _viewer.fitPage()),
       _CloseDocumentIntent: CallbackAction<_CloseDocumentIntent>(onInvoke: (_) => _closeDocument()),
       // Kaydetme sürerken bunlar denetleyicide de engellenir; burada ayrıca hiç başlatılmaz.
-      _UndoIntent: CallbackAction<_UndoIntent>(onInvoke: (_) => _controller.undo()),
-      _RedoIntent: CallbackAction<_RedoIntent>(onInvoke: (_) => _controller.redo()),
+      // Bir metin alanına yazılırken (ör. form alanı) bu tuşlar alana bırakılır.
+      _UndoIntent: _UnlessTyping<_UndoIntent>((_) => _controller.undo()),
+      _RedoIntent: _UnlessTyping<_RedoIntent>((_) => _controller.redo()),
       _SaveIntent: CallbackAction<_SaveIntent>(onInvoke: (_) => _save()),
       _SaveAsIntent: CallbackAction<_SaveAsIntent>(onInvoke: (_) => _saveAs()),
-      _DeleteSelectionIntent: CallbackAction<_DeleteSelectionIntent>(onInvoke: (_) => _deleteSelection()),
-      _EscapeIntent: CallbackAction<_EscapeIntent>(onInvoke: (_) => _escape()),
-      _ToolIntent: CallbackAction<_ToolIntent>(
-        onInvoke: (intent) {
-          if (_mode == _Mode.view) ref.read(editorToolProvider.notifier).select(intent.tool);
-          return null;
-        },
-      ),
+      _DeleteSelectionIntent: _UnlessTyping<_DeleteSelectionIntent>((_) => _deleteSelection()),
+      _EscapeIntent: _UnlessTyping<_EscapeIntent>((_) => _escape()),
+      _ToolIntent: _UnlessTyping<_ToolIntent>((intent) {
+        if (_mode == _Mode.view) ref.read(editorToolProvider.notifier).select(intent.tool);
+      }),
     };
 
     return PopScope(

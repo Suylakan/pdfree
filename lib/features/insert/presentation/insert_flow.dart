@@ -41,17 +41,29 @@ Future<void> insertImage(WidgetRef ref, BuildContext context, {required PdfPage 
 }
 
 /// İmza seçtirir / çizdirir ve geçerli sayfaya yerleştirir.
+///
+/// [into] verilirse (ör. PDF'teki imza alanı; sayfa uzayında) imza o kutuya
+/// en-boy oranı korunarak sığdırılır; yoksa sayfanın ortasına konur.
 Future<void> insertSignature(
   WidgetRef ref,
   BuildContext context, {
   required PdfPage page,
   required PageRef pageRef,
+  Rect? into,
 }) async {
   final signature = await showSignatureSheet(context);
   if (signature == null || !context.mounted) return;
   final geometry = _geometryOf(page);
-  final width = geometry.rotatedSize.width * 0.3;
-  final rect = _centeredRect(geometry, Size(width, width / signature.aspectRatio));
+  final Rect rect;
+  if (into != null) {
+    final box = geometry.rectToView(into);
+    var size = Size(box.width, box.width / signature.aspectRatio);
+    if (size.height > box.height) size = Size(box.height * signature.aspectRatio, box.height);
+    rect = geometry.rectToPage(Rect.fromCenter(center: box.center, width: size.width, height: size.height));
+  } else {
+    final width = geometry.rotatedSize.width * 0.3;
+    rect = _centeredRect(geometry, Size(width, width / signature.aspectRatio));
+  }
   final overlay = SignatureOverlay(
     id: newId('o'),
     rect: rect,

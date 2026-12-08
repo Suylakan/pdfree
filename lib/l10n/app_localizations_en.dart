@@ -379,4 +379,248 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signatureDelete => 'Delete signature';
+
+  @override
+  String get formBanner =>
+      'This document has fillable form fields. Tap a field to fill it in.';
+
+  @override
+  String get formHighlight => 'Highlight fields';
+
+  @override
+  String get menuMore => 'More actions';
+
+  @override
+  String get securityProtect => 'Protect with password';
+
+  @override
+  String get securityChange => 'Change password';
+
+  @override
+  String get securityRemove => 'Remove password';
+
+  @override
+  String get securityTitle => 'Encrypt document';
+
+  @override
+  String get securityMessage =>
+      'The saved file can\'t be opened without this password. If you forget it, the file can\'t be recovered.';
+
+  @override
+  String get securityPassword => 'Password';
+
+  @override
+  String get securityConfirm => 'Repeat password';
+
+  @override
+  String get securityMismatch => 'Passwords don\'t match';
+
+  @override
+  String get securityTooShort => 'Enter at least 4 characters';
+
+  @override
+  String get securitySet => 'Password set. It will be applied when you save.';
+
+  @override
+  String get securityRemoved =>
+      'Password removed. It will be applied when you save.';
+
+  @override
+  String get securityProtectedBadge => 'Encrypted (AES-256)';
+
+  @override
+  String get actionApply => 'Apply';
+
+  @override
+  String get compressTitle => 'Compress PDF';
+
+  @override
+  String get compressHigh => 'High quality';
+
+  @override
+  String get compressHighHint => 'Small reduction; images look almost the same';
+
+  @override
+  String get compressBalanced => 'Balanced (recommended)';
+
+  @override
+  String get compressBalancedHint => 'Looks good on screen and in print';
+
+  @override
+  String get compressSmall => 'Smallest file';
+
+  @override
+  String get compressSmallHint =>
+      'For email and messaging; image quality drops noticeably';
+
+  @override
+  String get compressAction => 'Compress';
+
+  @override
+  String get compressing => 'Compressing…';
+
+  @override
+  String compressResult(String before, String after, int percent) {
+    return '$before → $after ($percent% smaller)';
+  }
+
+  @override
+  String get compressNoGain =>
+      'The file is already well compressed; it couldn\'t be made smaller.';
+
+  @override
+  String get compressSaveAs => 'Save compressed copy';
+
+  @override
+  String get exportImages => 'Save as images';
+
+  @override
+  String get exportImagesTitle => 'Save pages as images';
+
+  @override
+  String get exportPages => 'Pages';
+
+  @override
+  String exportAllPages(int count) {
+    return 'All pages ($count)';
+  }
+
+  @override
+  String exportCurrentPage(int page) {
+    return 'Current page ($page)';
+  }
+
+  @override
+  String get exportFormat => 'Format';
+
+  @override
+  String get exportResolution => 'Resolution';
+
+  @override
+  String get exportDpiScreen => 'Screen';
+
+  @override
+  String get exportDpiStandard => 'Standard';
+
+  @override
+  String get exportDpiHigh => 'High';
+
+  @override
+  String exportProgress(int done, int total) {
+    return 'Preparing page $done/$total…';
+  }
+
+  @override
+  String exportImagesDone(int count) {
+    return '$count images saved';
+  }
+
+  @override
+  String get exportImagesFailed => 'Couldn\'t save the images';
+
+  @override
+  String get homeTools => 'Tools';
+
+  @override
+  String get homeImagesToPdf => 'Images to PDF';
+
+  @override
+  String get homeImagesToPdfHint => 'Combine photos into one PDF';
+
+  @override
+  String get homeScan => 'Scan document';
+
+  @override
+  String get homeScanHint => 'Turn paper into a PDF with your camera';
+
+  @override
+  String get convertTitle => 'Images to PDF';
+
+  @override
+  String get convertAddImages => 'Add images';
+
+  @override
+  String get convertAddScan => 'Scan';
+
+  @override
+  String get convertCreate => 'Create PDF';
+
+  @override
+  String get convertEmpty => 'Add images or scan a document to start.';
+
+  @override
+  String get convertPageSize => 'Page size';
+
+  @override
+  String get convertFitImage => 'Fit image';
+
+  @override
+  String get convertMargin => 'Margin';
+
+  @override
+  String get convertMarginNone => 'None';
+
+  @override
+  String get convertMarginSmall => 'Narrow';
+
+  @override
+  String get convertMarginNormal => 'Normal';
+
+  @override
+  String get convertCreating => 'Creating PDF…';
+
+  @override
+  String get convertEdit => 'Crop and enhance';
+
+  @override
+  String get convertRemove => 'Remove';
+
+  @override
+  String get convertFailed => 'Couldn\'t create the PDF';
+
+  @override
+  String get convertImageFailed => 'Some images couldn\'t be opened';
+
+  @override
+  String get convertDiscardTitle => 'Discard pages?';
+
+  @override
+  String get convertDiscardMessage => 'The images you added will be lost.';
+
+  @override
+  String get convertDiscard => 'Discard';
+
+  @override
+  String get untitledScan => 'Scanned document';
+
+  @override
+  String get untitledImages => 'Images to PDF';
+
+  @override
+  String get scanFilterOriginal => 'Original';
+
+  @override
+  String get scanFilterEnhanced => 'Document';
+
+  @override
+  String get scanFilterGrayscale => 'Grayscale';
+
+  @override
+  String get scanFilterBlackWhite => 'Black & white';
+
+  @override
+  String get scanRotate => 'Rotate';
+
+  @override
+  String get scanFullImage => 'Whole image';
+
+  @override
+  String get scanAutoDetect => 'Detect edges';
+
+  @override
+  String get scanNotDetected =>
+      'Couldn\'t find the page edges; drag the corners.';
+
+  @override
+  String get scanNoCamera => 'Couldn\'t open the camera';
 }

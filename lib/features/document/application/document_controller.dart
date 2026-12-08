@@ -10,10 +10,13 @@ import '../../../core/errors/app_failure.dart';
 import '../../../core/files/pdf_file_validator.dart';
 import '../../../core/files/safe_file_writer.dart';
 import '../../../core/history/undo_history.dart';
+import '../../../core/pdf/export/export_plan.dart';
+import '../../../core/pdf/models/form_field.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/models/source_document.dart';
 import '../../../core/pdf/pdf_engine.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
+import '../../forms/application/form_providers.dart';
 import '../../home/application/recent_files_controller.dart';
 import '../domain/edit_session.dart';
 import 'export_plan_builder.dart';
@@ -48,7 +51,14 @@ class RecoveredCopy {
 /// Düzenleyicinin durumu.
 @immutable
 class DocumentState {
-  const DocumentState({this.session, this.canUndo = false, this.canRedo = false, this.isDirty = false, this.busy});
+  const DocumentState({
+    this.session,
+    this.canUndo = false,
+    this.canRedo = false,
+    this.isDirty = false,
+    this.busy,
+    this.isUntitled = false,
+  });
 
   /// `null` = açık belge yok (veya kaydetme sırasında yeniden yükleniyor).
   final EditSession? session;
@@ -58,6 +68,9 @@ class DocumentState {
   /// Kaydedilmemiş değişiklik var mı?
   final bool isDirty;
   final DocumentBusy? busy;
+
+  /// Belge henüz hiç kaydedilmedi (taranan / resimlerden oluşturulan).
+  final bool isUntitled;
 }
 
 /// ★ Açık belge oturumunu yönetir: açma, sayfa işlemleri, içerik ekleme,
@@ -114,10 +127,36 @@ class DocumentController extends Notifier<DocumentState> {
 
   // ================================================================ Açma / kapatma
 
+  /// Henüz kaydedilmemiş (taranan / resimlerden oluşturulan) belgenin geçici dosyası.
+  /// Belge kapanınca klasörüyle birlikte silinir.
+  String? _untitledPath;
+
+  /// Açık belge henüz hiç kaydedilmedi mi? ("Kaydet" = "Farklı kaydet")
+  bool get isUntitled => _untitledPath != null;
+
+  /// Uygulamanın ürettiği geçici PDF'i ([path], kendi özel klasöründe) "adsız belge"
+  /// olarak açar: son açılanlara eklenmez, kaydedilene kadar "değişmiş" sayılır ve
+  /// kapatılınca dosya silinir.
+  Future<AppFailure?> openUntitled(String path) async {
+    final failure = await open(path, promptPassword: (_) async => null, recordRecent: false);
+    if (failure == null && ref.mounted && session?.primary.path == path) {
+      _untitledPath = path;
+      _saved = null; // hiç kaydedilmedi
+      _emit();
+    } else {
+      await _deleteUntitled(path);
+    }
+    return failure;
+  }
+
+  /// Az önce kaydedilmiş [path] dosyasını açar; dosya şifreliyse oturumdaki şifre kullanılır
+  /// ("Farklı kaydet"ten sonra yeni dosyayla devam etmek için).
+  Future<AppFailure?> openSaved(String path) => open(path, promptPassword: _rememberedPassword(session?.password));
+
   /// [path] dosyasını açar. Başarılıysa `null`, değilse hatayı döndürür.
   ///
   /// Kaydetme sürüyorsa önce onun bitmesini bekler.
-  Future<AppFailure?> open(String path, {required PasswordPrompt promptPassword}) async {
+  Future<AppFailure?> open(String path, {required PasswordPrompt promptPassword, bool recordRecent = true}) async {
     final engine = _engine;
     try {
       await waitForSave();
@@ -141,7 +180,7 @@ class DocumentController extends Notifier<DocumentState> {
       _activate(next, source, password);
 
       // Son açılanlara ekle (yalnızca cihazda saklanır).
-      _recordOpened(source);
+      if (recordRecent) _recordOpened(source);
       return null;
     } on AppFailure catch (failure) {
       return failure;
@@ -183,12 +222,17 @@ class DocumentController extends Notifier<DocumentState> {
 
   /// Görünümü hazırlanmış [next] oturumuna geçer. Önceki oturumun görünümü ve
   /// TÜM kaynakları (geçmişte kalanlar dahil) ekran güncellendikten SONRA kapatılır.
-  void _activate(EditSession next, SourceDocument source, String? password) {
+  void _activate(EditSession initial, SourceDocument source, String? password) {
+    var next = initial;
     final previousView = _history?.present.viewId;
     final previousSources = _sources.keys.toList();
+    final previousUntitled = _untitledPath;
+    _untitledPath = null;
     _sources.clear();
     _passwords.clear();
     _track(source, password);
+    // Şifreli dosya, kaydedilince de aynı şifreyle korunur (kullanıcı kaldırmadıkça).
+    next = next.withPassword(password);
     _engine.updateView(next.viewId, _specs(next));
     _history = UndoHistory(next);
     _saved = next;
@@ -196,7 +240,7 @@ class DocumentController extends Notifier<DocumentState> {
     _merging = false;
     _generation++;
     _emit();
-    _releaseLater(previousView, previousSources);
+    _releaseLater(previousView, previousSources, untitledPath: previousUntitled);
   }
 
   /// Açık belgeyi kapatır. Kaydetme sürerken kapatılamaz (arayüz önce bekler).
@@ -210,6 +254,8 @@ class DocumentController extends Notifier<DocumentState> {
   void _discardSession() {
     final view = _history?.present.viewId;
     final ids = _sources.keys.toList();
+    final untitled = _untitledPath;
+    _untitledPath = null;
     _sources.clear();
     _passwords.clear();
     _history = null;
@@ -218,18 +264,20 @@ class DocumentController extends Notifier<DocumentState> {
     _merging = false;
     _generation++;
     _emit();
-    _releaseLater(view, ids);
+    _releaseLater(view, ids, untitledPath: untitled);
   }
 
   /// Eski belgeleri, onları gösteren widget'lar ağaçtan kalktıktan SONRA kapat.
-  void _releaseLater(String? viewId, List<String> sourceIds) {
-    if (viewId == null && sourceIds.isEmpty) return;
+  void _releaseLater(String? viewId, List<String> sourceIds, {String? untitledPath}) {
+    if (viewId == null && sourceIds.isEmpty && untitledPath == null) return;
     final engine = _engine;
     Future<void> release() async {
       if (viewId != null) await engine.disposeView(viewId);
       for (final id in sourceIds) {
         await engine.close(id);
       }
+      // Adsız belgenin geçici dosyası, tutamaçlar kapandıktan SONRA silinir.
+      if (untitledPath != null) await _deleteUntitled(untitledPath);
     }
 
     _afterFrame(() => unawaited(release()));
@@ -249,6 +297,12 @@ class DocumentController extends Notifier<DocumentState> {
 
   void addImageOverlay(String pageId, ImageOverlay overlay, ImageAsset asset) =>
       _apply((s) => s.addImage(overlay.assetId, asset).upsertOverlay(pageId, overlay));
+
+  /// Form alanına değer yazar (tek geri alma adımı).
+  void setFormValue(String fieldName, String value) => _apply((s) => s.setFormValue(fieldName, value));
+
+  /// Kaydedilen dosyanın açılış şifresini ayarlar; `null` / boş = şifreyi kaldır.
+  void setPassword(String? password) => _apply((s) => s.withPassword(password));
 
   /// Sürekli düzenleme (ör. sürükleyerek taşıma) başlar: ara adımlar geçmişe eklenmez.
   ///
@@ -328,6 +382,7 @@ class DocumentController extends Notifier<DocumentState> {
       canRedo: history?.canRedo ?? false,
       isDirty: history != null && !identical(history.present, _saved),
       busy: _busy,
+      isUntitled: _untitledPath != null,
     );
   }
 
@@ -372,11 +427,24 @@ class DocumentController extends Notifier<DocumentState> {
 
   /// Seçili sayfaları (içerikleriyle) [nearPath] yakınında geçici PDF'e yazar.
   /// "Farklı kaydet", "Sayfaları ayrı dosyaya çıkar" ve mobil kaydetme kullanır.
-  Future<String> exportToTemp({required String nearPath, Set<String>? pageIds}) async {
-    final s = session;
-    if (s == null) throw StateError('Açık belge yok');
-    final plan = await ref.read(exportPlanBuilderProvider).build(s, pageIds: pageIds);
-    return _engine.exportToTemp(plan, nearPath: nearPath);
+  ///
+  /// Çıktı, ana belgenin üzerine kurulur (yer imleri, form alanları korunur);
+  /// form değerleri yazılır ve oturumdaki şifre uygulanır.
+  Future<String> exportToTemp({
+    required String nearPath,
+    Set<String>? pageIds,
+    CompressionLevel compression = CompressionLevel.none,
+    bool keepPassword = true,
+    void Function(double progress)? onProgress,
+  }) async {
+    final current = session;
+    if (current == null) throw StateError('Açık belge yok');
+    // Yalnızca ekranda işlemek için (ör. sayfaları resme çevirme) şifresiz ara dosya.
+    final s = keepPassword ? current : current.withPassword(null);
+    final engine = _engine;
+    final form = s.formValues.isEmpty ? FormInfo.empty : await ref.read(formInfoProvider(s.primarySourceId).future);
+    final plan = await ref.read(exportPlanBuilderProvider).build(s, pageIds: pageIds, form: form, compression: compression);
+    return engine.exportToTemp(plan, nearPath: nearPath, onProgress: onProgress);
   }
 
   /// [task]'ı TEK kaydetme işlemi olarak çalıştırır ("Farklı kaydet", sayfa çıkarma):
@@ -484,11 +552,11 @@ class DocumentController extends Notifier<DocumentState> {
       return _recover(history, locking, temp: temp, destination: destination, error: error);
     }
 
-    // Kaydedilen dosyayı açıp yeni oturuma geç (dışa aktarılan dosya şifresizdir).
+    // Kaydedilen dosyayı (oturumdaki şifreyle) açıp yeni oturuma geç.
     for (final src in locking) {
       _passwords.remove(src.id);
     }
-    final reopened = await _openAsSession(engine, destination);
+    final reopened = await _openAsSession(engine, destination, password: s.password);
     if (reopened == null) {
       // Dosya kaydedildi ama açılamadı. Kaynakları kapatılmış oturum gösterilemez.
       if (locking.isNotEmpty && ref.mounted) _discardSession();
@@ -497,15 +565,15 @@ class DocumentController extends Notifier<DocumentState> {
     return null;
   }
 
-  /// Şifresiz [path] dosyasını açıp yeni oturum olarak etkinleştirir. Olmazsa `null`.
-  Future<SourceDocument?> _openAsSession(PdfEngine engine, String path) async {
+  /// [path] dosyasını (biliniyorsa [password] ile) açıp yeni oturum olarak etkinleştirir. Olmazsa `null`.
+  Future<SourceDocument?> _openAsSession(PdfEngine engine, String path, {String? password}) async {
     SourceDocument? source;
     try {
-      source = await engine.open(path, promptPassword: (_) async => null);
+      source = await engine.open(path, promptPassword: _rememberedPassword(password));
       final next = EditSession.fromSource(source);
       await engine.createView(next.viewId);
       if (!ref.mounted) return source;
-      _activate(next, source, null);
+      _activate(next, source, source.isEncrypted ? password : null);
       _recordOpened(source);
       return source;
     } catch (_) {
@@ -542,7 +610,7 @@ class DocumentController extends Notifier<DocumentState> {
     if (!ref.mounted) return SaveFailedFailure(RecoveredCopy(recovered, error), fileLocked: true);
     _discardSession();
     // Kurtarılan dosyayla devam et. Açılamasa da dosya diskte duruyor; yolu bildirilir.
-    await _openAsSession(_engine, recovered);
+    await _openAsSession(_engine, recovered, password: history.present.password);
     return SaveFailedFailure(RecoveredCopy(recovered, error), fileLocked: true);
   }
 
@@ -601,6 +669,17 @@ class DocumentController extends Notifier<DocumentState> {
       }
     }
     return temp;
+  }
+
+  /// Adsız belgenin geçici dosyasını ve (boşalan) özel klasörünü siler.
+  static Future<void> _deleteUntitled(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+      await file.parent.delete();
+    } on FileSystemException {
+      // Silinemezse sorun değil: sistem geçici klasöründe, yalnızca bu kullanıcıya açık.
+    }
   }
 
   /// [destination] açık kaynaklardan birinin yolu mu? (Geçmişte kalan kaynaklar dahil.)

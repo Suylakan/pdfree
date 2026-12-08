@@ -1,9 +1,9 @@
 {
   "@@locale": "tr",
-
   "appTitle": "PDFree",
-  "@appTitle": { "description": "Uygulama adı" },
-
+  "@appTitle": {
+    "description": "Uygulama adı"
+  },
   "homeTagline": "Ücretsiz. Filigransız. Tamamen cihazınızda.",
   "homeOpenPdf": "PDF Aç",
   "homeDropHint": "veya PDF dosyasını buraya sürükleyin",
@@ -12,38 +12,46 @@
   "homeClearRecent": "Listeyi temizle",
   "homeRemoveRecent": "Listeden kaldır",
   "homeFileMissing": "Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.",
-
   "openingDocument": "Belge açılıyor…",
   "errorOpenFailed": "Dosya açılamadı",
   "errorNotPdf": "Bu dosya geçerli bir PDF değil",
   "errorDropNotPdf": "Yalnızca PDF dosyaları açılabilir",
-
   "passwordTitle": "Şifreli belge",
   "passwordMessage": "{fileName} dosyası şifreli. Açmak için şifreyi girin.",
-  "@passwordMessage": { "placeholders": { "fileName": { "type": "String" } } },
+  "@passwordMessage": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
   "passwordLabel": "Şifre",
   "passwordWrong": "Şifre yanlış. Tekrar deneyin.",
   "passwordShow": "Şifreyi göster",
   "passwordHide": "Şifreyi gizle",
-
   "actionOpen": "Aç",
   "actionCancel": "İptal",
   "actionClose": "Kapat",
-
   "viewerZoomIn": "Yakınlaştır",
   "viewerZoomOut": "Uzaklaştır",
   "viewerFitPage": "Sayfaya sığdır",
   "viewerPages": "Sayfalar",
   "viewerPageIndicator": "{current} / {total}",
   "@viewerPageIndicator": {
-    "placeholders": { "current": { "type": "int" }, "total": { "type": "int" } }
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   },
   "viewerGoToPage": "Sayfaya git",
   "viewerCloseDocument": "Belgeyi kapat",
   "viewerDocumentInfo": "Belge bilgisi",
   "viewerShowThumbnails": "Küçük resimleri göster",
   "viewerHideThumbnails": "Küçük resimleri gizle",
-
   "infoFileName": "Dosya adı",
   "infoLocation": "Konum",
   "infoPageCount": "Sayfa sayısı",
@@ -51,16 +59,19 @@
   "infoEncrypted": "Şifreli",
   "yes": "Evet",
   "no": "Hayır",
-
   "pageCount": "{count, plural, =1{1 sayfa} other{{count} sayfa}}",
-  "@pageCount": { "placeholders": { "count": { "type": "int" } } },
-
+  "@pageCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsTheme": "Tema",
   "themeSystem": "Sistem",
   "themeLight": "Açık",
   "themeDark": "Koyu",
   "aboutLicenses": "Lisanslar",
-
   "actionSave": "Kaydet",
   "actionSaveAs": "Farklı kaydet",
   "actionSaveCopy": "Kopya olarak kaydet",
@@ -73,24 +84,46 @@
   "actionEdit": "Düzenle",
   "actionAdd": "Ekle",
   "unsavedMark": "Kaydedilmemiş değişiklikler var",
-
   "saveOverwriteTitle": "Orijinal dosyanın üzerine yazılsın mı?",
   "saveOverwriteMessage": "{fileName} dosyası değiştirilecek. Bu işlem geri alınamaz.",
-  "@saveOverwriteMessage": { "placeholders": { "fileName": { "type": "String" } } },
+  "@saveOverwriteMessage": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
   "saveEncryptedWarning": "Not: Bu belge şifreliydi. Kaydedilen dosya şifresiz olacak.",
   "unsavedTitle": "Değişiklikler kaydedilsin mi?",
   "unsavedMessage": "{fileName} dosyasında kaydedilmemiş değişiklikler var.",
-  "@unsavedMessage": { "placeholders": { "fileName": { "type": "String" } } },
+  "@unsavedMessage": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
   "savingDocument": "Kaydediliyor…",
   "savedMessage": "Kaydedildi",
   "saveFailed": "Kaydedilemedi",
   "saveFailedLocked": "Kaydedilemedi: dosya başka bir uygulamada açık olabilir. Kopya olarak kaydetmeyi deneyin.",
   "saveCannotOverwriteOpen": "Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.",
   "saveRecovered": "Kaydedilemedi. Düzenlemeleriniz şu dosyada korundu: {path}",
-  "@saveRecovered": { "placeholders": { "path": { "type": "String" } } },
+  "@saveRecovered": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "exportedMessage": "{fileName} oluşturuldu",
-  "@exportedMessage": { "placeholders": { "fileName": { "type": "String" } } },
-
+  "@exportedMessage": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
   "pagesOrganize": "Sayfaları düzenle",
   "pagesSelectAll": "Tümünü seç",
   "pagesClearSelection": "Seçimi kaldır",
@@ -100,11 +133,16 @@
   "pagesExtract": "Ayrı PDF olarak kaydet",
   "pagesInsertPdf": "PDF ekle (birleştir)",
   "pagesSelected": "{count, plural, =1{1 sayfa seçili} other{{count} sayfa seçili}}",
-  "@pagesSelected": { "placeholders": { "count": { "type": "int" } } },
+  "@pagesSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "pagesCannotDeleteAll": "Belgede en az bir sayfa kalmalı",
   "pagesDragHint": "Sıralamak için sayfaları sürükleyin",
   "mergingDocument": "Belge ekleniyor…",
-
   "toolSelect": "Seç ve taşı",
   "toolHighlight": "Vurgula",
   "toolUnderline": "Altını çiz",
@@ -128,7 +166,6 @@
   "textHint": "Metninizi yazın",
   "overlayDelete": "Sil",
   "imageTooLarge": "Resim açılamadı",
-
   "signatureTitle": "İmza",
   "signatureNew": "Yeni imza",
   "signatureDrawHint": "Parmağınız, fareniz veya kaleminizle imzalayın",
@@ -137,5 +174,125 @@
   "signatureUse": "Kullan",
   "signatureSaved": "Kayıtlı imzalar",
   "signatureNone": "Henüz kayıtlı imza yok",
-  "signatureDelete": "İmzayı sil"
+  "signatureDelete": "İmzayı sil",
+  "formBanner": "Bu belgede doldurulabilir form alanları var. Doldurmak için alanlara dokunun.",
+  "formHighlight": "Alanları vurgula",
+  "menuMore": "Diğer işlemler",
+  "securityProtect": "Şifre ile koru",
+  "securityChange": "Şifreyi değiştir",
+  "securityRemove": "Şifreyi kaldır",
+  "securityTitle": "Belgeyi şifrele",
+  "securityMessage": "Kaydedilen dosya bu şifre olmadan açılamaz. Şifreyi unutursanız dosya kurtarılamaz.",
+  "securityPassword": "Şifre",
+  "securityConfirm": "Şifreyi tekrarla",
+  "securityMismatch": "Şifreler aynı değil",
+  "securityTooShort": "En az 4 karakter girin",
+  "securitySet": "Şifre ayarlandı. Kaydettiğinizde uygulanacak.",
+  "securityRemoved": "Şifre kaldırıldı. Kaydettiğinizde uygulanacak.",
+  "securityProtectedBadge": "Şifreli (AES-256)",
+  "actionApply": "Uygula",
+  "compressTitle": "PDF'i sıkıştır",
+  "compressHigh": "Yüksek kalite",
+  "compressHighHint": "Az küçültür; görüntüler neredeyse aynı kalır",
+  "compressBalanced": "Dengeli (önerilen)",
+  "compressBalancedHint": "Ekranda ve baskıda iyi görünür",
+  "compressSmall": "En küçük dosya",
+  "compressSmallHint": "E-posta ve mesaj için; görüntü kalitesi belirgin düşer",
+  "compressAction": "Sıkıştır",
+  "compressing": "Sıkıştırılıyor…",
+  "compressResult": "{before} → {after} (%{percent} küçüldü)",
+  "@compressResult": {
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "compressNoGain": "Dosya zaten iyi sıkıştırılmış; daha fazla küçültülemedi.",
+  "compressSaveAs": "Sıkıştırılmış kopyayı kaydet",
+  "exportImages": "Resim olarak kaydet",
+  "exportImagesTitle": "Sayfaları resim olarak kaydet",
+  "exportPages": "Sayfalar",
+  "exportAllPages": "Tüm sayfalar ({count})",
+  "@exportAllPages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCurrentPage": "Geçerli sayfa ({page})",
+  "@exportCurrentPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "exportFormat": "Biçim",
+  "exportResolution": "Çözünürlük",
+  "exportDpiScreen": "Ekran",
+  "exportDpiStandard": "Standart",
+  "exportDpiHigh": "Yüksek",
+  "exportProgress": "Sayfa {done}/{total} hazırlanıyor…",
+  "@exportProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "exportImagesDone": "{count} resim kaydedildi",
+  "@exportImagesDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportImagesFailed": "Resimler kaydedilemedi",
+  "homeTools": "Araçlar",
+  "homeImagesToPdf": "Resimlerden PDF",
+  "homeImagesToPdfHint": "Fotoğrafları tek bir PDF'te birleştirin",
+  "homeScan": "Belge tara",
+  "homeScanHint": "Kamerayla kâğıt belgeyi PDF'e çevirin",
+  "convertTitle": "Resimlerden PDF",
+  "convertAddImages": "Resim ekle",
+  "convertAddScan": "Tara",
+  "convertCreate": "PDF oluştur",
+  "convertEmpty": "Başlamak için resim ekleyin ya da belge tarayın.",
+  "convertPageSize": "Sayfa boyutu",
+  "convertFitImage": "Resme uy",
+  "convertMargin": "Kenar boşluğu",
+  "convertMarginNone": "Yok",
+  "convertMarginSmall": "Dar",
+  "convertMarginNormal": "Normal",
+  "convertCreating": "PDF oluşturuluyor…",
+  "convertEdit": "Kırp ve düzelt",
+  "convertRemove": "Kaldır",
+  "convertFailed": "PDF oluşturulamadı",
+  "convertImageFailed": "Bazı resimler açılamadı",
+  "convertDiscardTitle": "Sayfalar silinsin mi?",
+  "convertDiscardMessage": "Eklediğiniz resimler kaybolacak.",
+  "convertDiscard": "Sil",
+  "untitledScan": "Taranan belge",
+  "untitledImages": "Resimlerden PDF",
+  "scanFilterOriginal": "Orijinal",
+  "scanFilterEnhanced": "Belge",
+  "scanFilterGrayscale": "Gri",
+  "scanFilterBlackWhite": "Siyah-beyaz",
+  "scanRotate": "Döndür",
+  "scanFullImage": "Tüm resim",
+  "scanAutoDetect": "Kenarları bul",
+  "scanNotDetected": "Belge kenarları bulunamadı; köşeleri sürükleyin.",
+  "scanNoCamera": "Kamera açılamadı"
 }

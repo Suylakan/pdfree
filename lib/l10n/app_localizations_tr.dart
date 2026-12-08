@@ -380,4 +380,248 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get signatureDelete => 'İmzayı sil';
+
+  @override
+  String get formBanner =>
+      'Bu belgede doldurulabilir form alanları var. Doldurmak için alanlara dokunun.';
+
+  @override
+  String get formHighlight => 'Alanları vurgula';
+
+  @override
+  String get menuMore => 'Diğer işlemler';
+
+  @override
+  String get securityProtect => 'Şifre ile koru';
+
+  @override
+  String get securityChange => 'Şifreyi değiştir';
+
+  @override
+  String get securityRemove => 'Şifreyi kaldır';
+
+  @override
+  String get securityTitle => 'Belgeyi şifrele';
+
+  @override
+  String get securityMessage =>
+      'Kaydedilen dosya bu şifre olmadan açılamaz. Şifreyi unutursanız dosya kurtarılamaz.';
+
+  @override
+  String get securityPassword => 'Şifre';
+
+  @override
+  String get securityConfirm => 'Şifreyi tekrarla';
+
+  @override
+  String get securityMismatch => 'Şifreler aynı değil';
+
+  @override
+  String get securityTooShort => 'En az 4 karakter girin';
+
+  @override
+  String get securitySet => 'Şifre ayarlandı. Kaydettiğinizde uygulanacak.';
+
+  @override
+  String get securityRemoved =>
+      'Şifre kaldırıldı. Kaydettiğinizde uygulanacak.';
+
+  @override
+  String get securityProtectedBadge => 'Şifreli (AES-256)';
+
+  @override
+  String get actionApply => 'Uygula';
+
+  @override
+  String get compressTitle => 'PDF\'i sıkıştır';
+
+  @override
+  String get compressHigh => 'Yüksek kalite';
+
+  @override
+  String get compressHighHint => 'Az küçültür; görüntüler neredeyse aynı kalır';
+
+  @override
+  String get compressBalanced => 'Dengeli (önerilen)';
+
+  @override
+  String get compressBalancedHint => 'Ekranda ve baskıda iyi görünür';
+
+  @override
+  String get compressSmall => 'En küçük dosya';
+
+  @override
+  String get compressSmallHint =>
+      'E-posta ve mesaj için; görüntü kalitesi belirgin düşer';
+
+  @override
+  String get compressAction => 'Sıkıştır';
+
+  @override
+  String get compressing => 'Sıkıştırılıyor…';
+
+  @override
+  String compressResult(String before, String after, int percent) {
+    return '$before → $after (%$percent küçüldü)';
+  }
+
+  @override
+  String get compressNoGain =>
+      'Dosya zaten iyi sıkıştırılmış; daha fazla küçültülemedi.';
+
+  @override
+  String get compressSaveAs => 'Sıkıştırılmış kopyayı kaydet';
+
+  @override
+  String get exportImages => 'Resim olarak kaydet';
+
+  @override
+  String get exportImagesTitle => 'Sayfaları resim olarak kaydet';
+
+  @override
+  String get exportPages => 'Sayfalar';
+
+  @override
+  String exportAllPages(int count) {
+    return 'Tüm sayfalar ($count)';
+  }
+
+  @override
+  String exportCurrentPage(int page) {
+    return 'Geçerli sayfa ($page)';
+  }
+
+  @override
+  String get exportFormat => 'Biçim';
+
+  @override
+  String get exportResolution => 'Çözünürlük';
+
+  @override
+  String get exportDpiScreen => 'Ekran';
+
+  @override
+  String get exportDpiStandard => 'Standart';
+
+  @override
+  String get exportDpiHigh => 'Yüksek';
+
+  @override
+  String exportProgress(int done, int total) {
+    return 'Sayfa $done/$total hazırlanıyor…';
+  }
+
+  @override
+  String exportImagesDone(int count) {
+    return '$count resim kaydedildi';
+  }
+
+  @override
+  String get exportImagesFailed => 'Resimler kaydedilemedi';
+
+  @override
+  String get homeTools => 'Araçlar';
+
+  @override
+  String get homeImagesToPdf => 'Resimlerden PDF';
+
+  @override
+  String get homeImagesToPdfHint => 'Fotoğrafları tek bir PDF\'te birleştirin';
+
+  @override
+  String get homeScan => 'Belge tara';
+
+  @override
+  String get homeScanHint => 'Kamerayla kâğıt belgeyi PDF\'e çevirin';
+
+  @override
+  String get convertTitle => 'Resimlerden PDF';
+
+  @override
+  String get convertAddImages => 'Resim ekle';
+
+  @override
+  String get convertAddScan => 'Tara';
+
+  @override
+  String get convertCreate => 'PDF oluştur';
+
+  @override
+  String get convertEmpty => 'Başlamak için resim ekleyin ya da belge tarayın.';
+
+  @override
+  String get convertPageSize => 'Sayfa boyutu';
+
+  @override
+  String get convertFitImage => 'Resme uy';
+
+  @override
+  String get convertMargin => 'Kenar boşluğu';
+
+  @override
+  String get convertMarginNone => 'Yok';
+
+  @override
+  String get convertMarginSmall => 'Dar';
+
+  @override
+  String get convertMarginNormal => 'Normal';
+
+  @override
+  String get convertCreating => 'PDF oluşturuluyor…';
+
+  @override
+  String get convertEdit => 'Kırp ve düzelt';
+
+  @override
+  String get convertRemove => 'Kaldır';
+
+  @override
+  String get convertFailed => 'PDF oluşturulamadı';
+
+  @override
+  String get convertImageFailed => 'Bazı resimler açılamadı';
+
+  @override
+  String get convertDiscardTitle => 'Sayfalar silinsin mi?';
+
+  @override
+  String get convertDiscardMessage => 'Eklediğiniz resimler kaybolacak.';
+
+  @override
+  String get convertDiscard => 'Sil';
+
+  @override
+  String get untitledScan => 'Taranan belge';
+
+  @override
+  String get untitledImages => 'Resimlerden PDF';
+
+  @override
+  String get scanFilterOriginal => 'Orijinal';
+
+  @override
+  String get scanFilterEnhanced => 'Belge';
+
+  @override
+  String get scanFilterGrayscale => 'Gri';
+
+  @override
+  String get scanFilterBlackWhite => 'Siyah-beyaz';
+
+  @override
+  String get scanRotate => 'Döndür';
+
+  @override
+  String get scanFullImage => 'Tüm resim';
+
+  @override
+  String get scanAutoDetect => 'Kenarları bul';
+
+  @override
+  String get scanNotDetected =>
+      'Belge kenarları bulunamadı; köşeleri sürükleyin.';
+
+  @override
+  String get scanNoCamera => 'Kamera açılamadı';
 }

@@ -21,9 +21,12 @@ class EditSession {
     required this.primarySourceId,
     required this.viewId,
     Map<String, ImageAsset> images = const {},
+    Map<String, String> formValues = const {},
+    this.password,
   }) : sources = Map.unmodifiable(sources),
        pages = List.unmodifiable(pages),
        images = Map.unmodifiable(images),
+       formValues = Map.unmodifiable(formValues),
        assert(sources.containsKey(primarySourceId));
 
   /// Tek bir dosyadan, sayfaları orijinal sırasıyla içeren oturum.
@@ -54,6 +57,16 @@ class EditSession {
   /// Eklenen resimlerin verisi (kimlik → veri). Anlık görüntüler arasında paylaşılır.
   final Map<String, ImageAsset> images;
 
+  /// Ana belgenin form alanlarına girilen değerler (alan adı → değer).
+  /// Yalnızca kullanıcının değiştirdiği alanlar bulunur.
+  final Map<String, String> formValues;
+
+  /// Kaydedilen dosyanın açılış şifresi (AES-256). `null` / boş = şifresiz.
+  /// Şifreli bir dosya açıldığında onun şifresiyle başlar; yalnızca bellekte tutulur.
+  final String? password;
+
+  bool get isProtected => password != null && password!.isNotEmpty;
+
   SourceDocument get primary => sources[primarySourceId]!;
   int get pageCount => pages.length;
 
@@ -64,7 +77,8 @@ class EditSession {
       Iterable<int>.generate(pages.length).every((i) {
         final p = pages[i];
         return p.sourceId == primarySourceId && p.sourceIndex == i && p.quarterTurns == 0 && p.overlays.isEmpty;
-      });
+      }) &&
+      formValues.isEmpty;
 
   int indexOfPage(String pageId) => pages.indexWhere((p) => p.id == pageId);
 
@@ -73,14 +87,36 @@ class EditSession {
     return i < 0 ? null : pages[i];
   }
 
-  EditSession _with({List<PageRef>? pages, Map<String, SourceDocument>? sources, Map<String, ImageAsset>? images}) =>
-      EditSession(
-        sources: sources ?? this.sources,
-        pages: pages ?? this.pages,
-        primarySourceId: primarySourceId,
-        viewId: viewId,
-        images: images ?? this.images,
-      );
+  EditSession _with({
+    List<PageRef>? pages,
+    Map<String, SourceDocument>? sources,
+    Map<String, ImageAsset>? images,
+    Map<String, String>? formValues,
+    String? Function()? password,
+  }) => EditSession(
+    sources: sources ?? this.sources,
+    pages: pages ?? this.pages,
+    primarySourceId: primarySourceId,
+    viewId: viewId,
+    images: images ?? this.images,
+    formValues: formValues ?? this.formValues,
+    password: password == null ? this.password : password(),
+  );
+
+  // ------------------------------------------------------------ Form ve koruma
+
+  /// Form alanına değer yazar. Değer zaten buysa oturum DEĞİŞMEZ.
+  EditSession setFormValue(String fieldName, String value) {
+    if (formValues[fieldName] == value) return this;
+    return _with(formValues: {...formValues, fieldName: value});
+  }
+
+  /// Çıktının açılış şifresini değiştirir (`null` / boş = şifreyi kaldır).
+  EditSession withPassword(String? newPassword) {
+    final normalized = (newPassword?.isEmpty ?? true) ? null : newPassword;
+    if (normalized == password) return this;
+    return _with(password: () => normalized);
+  }
 
   // ------------------------------------------------------------ Sayfa işlemleri
 
@@ -169,6 +205,8 @@ class EditSession {
       primarySourceId: map(primarySourceId),
       viewId: viewId,
       images: images,
+      formValues: formValues,
+      password: password,
     );
   }
 

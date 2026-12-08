@@ -5,6 +5,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../annotate/application/editor_tools.dart';
 import '../../../annotate/presentation/page_overlay_layer.dart';
+import '../../../forms/presentation/form_field_layer.dart';
 import 'viewer_state.dart';
 
 /// Belgenin kaydırılabilir, yakınlaştırılabilir ana görünümü (pdfrx PdfViewer)
@@ -59,6 +60,10 @@ class PdfCanvas extends ConsumerWidget {
         // Her sayfanın üstüne işaretleme katmanı (içerikleri oturumdan kendisi izler). Katman,
         // yuttuğu tekerlek / izleme dörtgeni / iki parmak hareketini denetleyiciye iletir.
         pageOverlaysBuilder: (context, pageRectInViewer, page) => [
+          // Form alanları en altta: işaretleme katmanı boş yerlerde isabeti ona bırakır.
+          Positioned.fill(
+            child: FormFieldLayer(page: page, pageIndex: page.pageNumber - 1, size: pageRectInViewer.size),
+          ),
           Positioned.fill(
             child: PageOverlayLayer(
               page: page,

@@ -772,6 +772,462 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'İmzayı sil'**
   String get signatureDelete;
+
+  /// No description provided for @formBanner.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bu belgede doldurulabilir form alanları var. Doldurmak için alanlara dokunun.'**
+  String get formBanner;
+
+  /// No description provided for @formHighlight.
+  ///
+  /// In tr, this message translates to:
+  /// **'Alanları vurgula'**
+  String get formHighlight;
+
+  /// No description provided for @menuMore.
+  ///
+  /// In tr, this message translates to:
+  /// **'Diğer işlemler'**
+  String get menuMore;
+
+  /// No description provided for @securityProtect.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifre ile koru'**
+  String get securityProtect;
+
+  /// No description provided for @securityChange.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifreyi değiştir'**
+  String get securityChange;
+
+  /// No description provided for @securityRemove.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifreyi kaldır'**
+  String get securityRemove;
+
+  /// No description provided for @securityTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belgeyi şifrele'**
+  String get securityTitle;
+
+  /// No description provided for @securityMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedilen dosya bu şifre olmadan açılamaz. Şifreyi unutursanız dosya kurtarılamaz.'**
+  String get securityMessage;
+
+  /// No description provided for @securityPassword.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifre'**
+  String get securityPassword;
+
+  /// No description provided for @securityConfirm.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifreyi tekrarla'**
+  String get securityConfirm;
+
+  /// No description provided for @securityMismatch.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifreler aynı değil'**
+  String get securityMismatch;
+
+  /// No description provided for @securityTooShort.
+  ///
+  /// In tr, this message translates to:
+  /// **'En az 4 karakter girin'**
+  String get securityTooShort;
+
+  /// No description provided for @securitySet.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifre ayarlandı. Kaydettiğinizde uygulanacak.'**
+  String get securitySet;
+
+  /// No description provided for @securityRemoved.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifre kaldırıldı. Kaydettiğinizde uygulanacak.'**
+  String get securityRemoved;
+
+  /// No description provided for @securityProtectedBadge.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifreli (AES-256)'**
+  String get securityProtectedBadge;
+
+  /// No description provided for @actionApply.
+  ///
+  /// In tr, this message translates to:
+  /// **'Uygula'**
+  String get actionApply;
+
+  /// No description provided for @compressTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'PDF\'i sıkıştır'**
+  String get compressTitle;
+
+  /// No description provided for @compressHigh.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yüksek kalite'**
+  String get compressHigh;
+
+  /// No description provided for @compressHighHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Az küçültür; görüntüler neredeyse aynı kalır'**
+  String get compressHighHint;
+
+  /// No description provided for @compressBalanced.
+  ///
+  /// In tr, this message translates to:
+  /// **'Dengeli (önerilen)'**
+  String get compressBalanced;
+
+  /// No description provided for @compressBalancedHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Ekranda ve baskıda iyi görünür'**
+  String get compressBalancedHint;
+
+  /// No description provided for @compressSmall.
+  ///
+  /// In tr, this message translates to:
+  /// **'En küçük dosya'**
+  String get compressSmall;
+
+  /// No description provided for @compressSmallHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'E-posta ve mesaj için; görüntü kalitesi belirgin düşer'**
+  String get compressSmallHint;
+
+  /// No description provided for @compressAction.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıkıştır'**
+  String get compressAction;
+
+  /// No description provided for @compressing.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıkıştırılıyor…'**
+  String get compressing;
+
+  /// No description provided for @compressResult.
+  ///
+  /// In tr, this message translates to:
+  /// **'{before} → {after} (%{percent} küçüldü)'**
+  String compressResult(String before, String after, int percent);
+
+  /// No description provided for @compressNoGain.
+  ///
+  /// In tr, this message translates to:
+  /// **'Dosya zaten iyi sıkıştırılmış; daha fazla küçültülemedi.'**
+  String get compressNoGain;
+
+  /// No description provided for @compressSaveAs.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıkıştırılmış kopyayı kaydet'**
+  String get compressSaveAs;
+
+  /// No description provided for @exportImages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resim olarak kaydet'**
+  String get exportImages;
+
+  /// No description provided for @exportImagesTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfaları resim olarak kaydet'**
+  String get exportImagesTitle;
+
+  /// No description provided for @exportPages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfalar'**
+  String get exportPages;
+
+  /// No description provided for @exportAllPages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tüm sayfalar ({count})'**
+  String exportAllPages(int count);
+
+  /// No description provided for @exportCurrentPage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Geçerli sayfa ({page})'**
+  String exportCurrentPage(int page);
+
+  /// No description provided for @exportFormat.
+  ///
+  /// In tr, this message translates to:
+  /// **'Biçim'**
+  String get exportFormat;
+
+  /// No description provided for @exportResolution.
+  ///
+  /// In tr, this message translates to:
+  /// **'Çözünürlük'**
+  String get exportResolution;
+
+  /// No description provided for @exportDpiScreen.
+  ///
+  /// In tr, this message translates to:
+  /// **'Ekran'**
+  String get exportDpiScreen;
+
+  /// No description provided for @exportDpiStandard.
+  ///
+  /// In tr, this message translates to:
+  /// **'Standart'**
+  String get exportDpiStandard;
+
+  /// No description provided for @exportDpiHigh.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yüksek'**
+  String get exportDpiHigh;
+
+  /// No description provided for @exportProgress.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfa {done}/{total} hazırlanıyor…'**
+  String exportProgress(int done, int total);
+
+  /// No description provided for @exportImagesDone.
+  ///
+  /// In tr, this message translates to:
+  /// **'{count} resim kaydedildi'**
+  String exportImagesDone(int count);
+
+  /// No description provided for @exportImagesFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resimler kaydedilemedi'**
+  String get exportImagesFailed;
+
+  /// No description provided for @homeTools.
+  ///
+  /// In tr, this message translates to:
+  /// **'Araçlar'**
+  String get homeTools;
+
+  /// No description provided for @homeImagesToPdf.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resimlerden PDF'**
+  String get homeImagesToPdf;
+
+  /// No description provided for @homeImagesToPdfHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Fotoğrafları tek bir PDF\'te birleştirin'**
+  String get homeImagesToPdfHint;
+
+  /// No description provided for @homeScan.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belge tara'**
+  String get homeScan;
+
+  /// No description provided for @homeScanHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kamerayla kâğıt belgeyi PDF\'e çevirin'**
+  String get homeScanHint;
+
+  /// No description provided for @convertTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resimlerden PDF'**
+  String get convertTitle;
+
+  /// No description provided for @convertAddImages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resim ekle'**
+  String get convertAddImages;
+
+  /// No description provided for @convertAddScan.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tara'**
+  String get convertAddScan;
+
+  /// No description provided for @convertCreate.
+  ///
+  /// In tr, this message translates to:
+  /// **'PDF oluştur'**
+  String get convertCreate;
+
+  /// No description provided for @convertEmpty.
+  ///
+  /// In tr, this message translates to:
+  /// **'Başlamak için resim ekleyin ya da belge tarayın.'**
+  String get convertEmpty;
+
+  /// No description provided for @convertPageSize.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfa boyutu'**
+  String get convertPageSize;
+
+  /// No description provided for @convertFitImage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resme uy'**
+  String get convertFitImage;
+
+  /// No description provided for @convertMargin.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kenar boşluğu'**
+  String get convertMargin;
+
+  /// No description provided for @convertMarginNone.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yok'**
+  String get convertMarginNone;
+
+  /// No description provided for @convertMarginSmall.
+  ///
+  /// In tr, this message translates to:
+  /// **'Dar'**
+  String get convertMarginSmall;
+
+  /// No description provided for @convertMarginNormal.
+  ///
+  /// In tr, this message translates to:
+  /// **'Normal'**
+  String get convertMarginNormal;
+
+  /// No description provided for @convertCreating.
+  ///
+  /// In tr, this message translates to:
+  /// **'PDF oluşturuluyor…'**
+  String get convertCreating;
+
+  /// No description provided for @convertEdit.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kırp ve düzelt'**
+  String get convertEdit;
+
+  /// No description provided for @convertRemove.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaldır'**
+  String get convertRemove;
+
+  /// No description provided for @convertFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'PDF oluşturulamadı'**
+  String get convertFailed;
+
+  /// No description provided for @convertImageFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bazı resimler açılamadı'**
+  String get convertImageFailed;
+
+  /// No description provided for @convertDiscardTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfalar silinsin mi?'**
+  String get convertDiscardTitle;
+
+  /// No description provided for @convertDiscardMessage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Eklediğiniz resimler kaybolacak.'**
+  String get convertDiscardMessage;
+
+  /// No description provided for @convertDiscard.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sil'**
+  String get convertDiscard;
+
+  /// No description provided for @untitledScan.
+  ///
+  /// In tr, this message translates to:
+  /// **'Taranan belge'**
+  String get untitledScan;
+
+  /// No description provided for @untitledImages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Resimlerden PDF'**
+  String get untitledImages;
+
+  /// No description provided for @scanFilterOriginal.
+  ///
+  /// In tr, this message translates to:
+  /// **'Orijinal'**
+  String get scanFilterOriginal;
+
+  /// No description provided for @scanFilterEnhanced.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belge'**
+  String get scanFilterEnhanced;
+
+  /// No description provided for @scanFilterGrayscale.
+  ///
+  /// In tr, this message translates to:
+  /// **'Gri'**
+  String get scanFilterGrayscale;
+
+  /// No description provided for @scanFilterBlackWhite.
+  ///
+  /// In tr, this message translates to:
+  /// **'Siyah-beyaz'**
+  String get scanFilterBlackWhite;
+
+  /// No description provided for @scanRotate.
+  ///
+  /// In tr, this message translates to:
+  /// **'Döndür'**
+  String get scanRotate;
+
+  /// No description provided for @scanFullImage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tüm resim'**
+  String get scanFullImage;
+
+  /// No description provided for @scanAutoDetect.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kenarları bul'**
+  String get scanAutoDetect;
+
+  /// No description provided for @scanNotDetected.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belge kenarları bulunamadı; köşeleri sürükleyin.'**
+  String get scanNotDetected;
+
+  /// No description provided for @scanNoCamera.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kamera açılamadı'**
+  String get scanNoCamera;
 }
 
 class _AppLocalizationsDelegate
