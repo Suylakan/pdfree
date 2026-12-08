@@ -54,6 +54,27 @@ void main() {
       expect(h.canUndo, isFalse);
     });
 
+    test('map tüm geçmişi (geri al + yinele) dönüştürür; konum ve sınır korunur, kaynak değişmez', () {
+      final h = UndoHistory<int>(0, limit: 3);
+      for (var i = 1; i <= 5; i++) {
+        h.push(i);
+      }
+      h
+        ..undo()
+        ..undo(); // geçmiş: [2], şimdi: 3, yinele: [4, 5]
+
+      final m = h.map((v) => 'd$v');
+      expect(h.present, 3, reason: 'kaynak geçmiş yerinde kalır');
+      expect(m.present, 'd3');
+      expect(m.limit, 3);
+      expect(m.undoDepth, 1);
+      expect(m.redo(), 'd4');
+      expect(m.redo(), 'd5');
+      expect(m.canRedo, isFalse);
+      expect([m.undo(), m.undo(), m.undo()], ['d4', 'd3', 'd2']);
+      expect(m.canUndo, isFalse);
+    });
+
     test('replace geçmişe eklemeden günceller, reset temizler', () {
       final h = UndoHistory<int>(0)
         ..push(1)

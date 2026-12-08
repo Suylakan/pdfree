@@ -497,6 +497,12 @@ abstract class AppLocalizations {
   /// **'Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.'**
   String get saveCannotOverwriteOpen;
 
+  /// No description provided for @saveRecovered.
+  ///
+  /// In tr, this message translates to:
+  /// **'Kaydedilemedi. Düzenlemeleriniz şu dosyada korundu: {path}'**
+  String saveRecovered(String path);
+
   /// No description provided for @exportedMessage.
   ///
   /// In tr, this message translates to:

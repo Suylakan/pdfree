@@ -20,8 +20,30 @@ import 'export_plan_builder.dart';
 
 final pdfFileValidatorProvider = Provider<PdfFileValidator>((ref) => const PdfFileValidator());
 
+/// Geçici dosyayı hedefin yerine taşıyan işlem.
+typedef FileCommitter = Future<void> Function(String tempPath, String destination);
+
+/// Testlerde "dosya kilitli" gibi hata senaryoları için değiştirilebilir.
+final fileCommitterProvider = Provider<FileCommitter>((ref) => SafeFileWriter.commit);
+
 /// Uzun süren işlem türü (arayüzde ilerleme göstermek için).
 enum DocumentBusy { saving, merging }
+
+/// Üzerine yazma başarısız olup belge geri yüklenemediğinde düzenlemelerin
+/// kurtarıldığı dosya. [SaveFailedFailure.cause] olarak taşınır.
+@immutable
+class RecoveredCopy {
+  const RecoveredCopy(this.path, this.error);
+
+  /// Kurtarılan dosyanın tam yolu.
+  final String path;
+
+  /// Kaydetmeyi başarısız kılan asıl hata.
+  final Object error;
+
+  @override
+  String toString() => 'RecoveredCopy($path, $error)';
+}
 
 /// Düzenleyicinin durumu.
 @immutable
@@ -43,6 +65,9 @@ class DocumentState {
 ///
 /// Arayüz belgeyi doğrudan değiştirmez; her işlem buradan geçer. Her işlem yeni
 /// bir değişmez [EditSession] üretir ve geçmişe eklenir.
+///
+/// Kaydetme ÖZELDİR: sürerken düzenleme, geri al / yinele, birleştirme, kapatma
+/// ve ikinci bir kaydetme yapılamaz (yapılanlar sessizce yok sayılır ya da beklenir).
 class DocumentController extends Notifier<DocumentState> {
   PdfEngine get _engine => ref.read(pdfEngineProvider);
 
@@ -54,32 +79,69 @@ class DocumentController extends Notifier<DocumentState> {
   /// Sürükleme gibi sürekli düzenlemelerde başlangıç durumu.
   EditSession? _transientBase;
 
+  /// Oturum boyunca açılan TÜM kaynaklar (yalnızca geri al / yinele geçmişinde
+  /// kalanlar dahil). Oturum bitince hepsi kapatılır.
+  final Map<String, SourceDocument> _sources = {};
+
+  /// Şifreli kaynakların açılırken girilen şifresi (kaynak kimliği → şifre).
+  /// Yalnızca bellekte tutulur; kaydetme başarısız olursa dosyayı yeniden açmak için.
+  final Map<String, String> _passwords = {};
+
+  /// Sürmekte olan kaydetme (aynı anda yalnızca bir tane).
+  Completer<void>? _saveDone;
+
+  bool _merging = false;
+
+  /// Her yeni oturumda / kapatmada artar: bekleyen birleştirme eski oturuma eklenmesin.
+  int _generation = 0;
+
   @override
   DocumentState build() => const DocumentState();
 
   EditSession? get session => _history?.present;
 
+  /// Kaydetme sürüyor mu? (Bu sırada belge değiştirilemez.)
+  bool get isSaving => _saveDone != null;
+
+  /// Sürmekte olan kaydetme bitince tamamlanır (kaydetme yoksa hemen).
+  Future<void> waitForSave() async {
+    while (_saveDone != null) {
+      await _saveDone!.future;
+    }
+  }
+
+  DocumentBusy? get _busy => _saveDone != null ? DocumentBusy.saving : (_merging ? DocumentBusy.merging : null);
+
   // ================================================================ Açma / kapatma
 
   /// [path] dosyasını açar. Başarılıysa `null`, değilse hatayı döndürür.
+  ///
+  /// Kaydetme sürüyorsa önce onun bitmesini bekler.
   Future<AppFailure?> open(String path, {required PasswordPrompt promptPassword}) async {
+    final engine = _engine;
     try {
+      await waitForSave();
+      if (!ref.mounted) return null;
       await ref.read(pdfFileValidatorProvider).ensureReadablePdf(path);
-      final source = await _engine.open(path, promptPassword: promptPassword);
+      final (source, password) = await _openSource(engine, path, promptPassword);
+      final next = EditSession.fromSource(source);
+      try {
+        await engine.createView(next.viewId);
+      } catch (_) {
+        await engine.close(source.id);
+        rethrow;
+      }
+      // Bu arada bir kaydetme başladıysa oturumu onun ortasında değiştirme.
+      await waitForSave();
       if (!ref.mounted) {
-        await _engine.close(source.id);
+        await engine.disposeView(next.viewId);
+        await engine.close(source.id);
         return null;
       }
-      final previous = session;
-      await _startSession(EditSession.fromSource(source));
-      if (previous != null) _releaseLater(previous);
+      _activate(next, source, password);
 
       // Son açılanlara ekle (yalnızca cihazda saklanır).
-      unawaited(
-        ref
-            .read(recentFilesControllerProvider.notifier)
-            .recordOpened(path: source.path, name: source.fileName, pageCount: source.pageCount),
-      );
+      _recordOpened(source);
       return null;
     } on AppFailure catch (failure) {
       return failure;
@@ -88,31 +150,84 @@ class DocumentController extends Notifier<DocumentState> {
     }
   }
 
-  Future<void> _startSession(EditSession session) async {
-    await _engine.createView(session.viewId);
-    _engine.updateView(session.viewId, _specs(session));
-    _history = UndoHistory(session);
-    _saved = session;
-    _transientBase = null;
-    _emit();
+  /// Kaynağı açar; kullanıcı şifre girdiyse onu da döndürür (yalnızca bellekte tutulur).
+  static Future<(SourceDocument, String?)> _openSource(
+    PdfEngine engine,
+    String path,
+    PasswordPrompt promptPassword,
+  ) async {
+    String? given;
+    final source = await engine.open(
+      path,
+      promptPassword: (request) async => given = await promptPassword(request),
+    );
+    return (source, source.isEncrypted ? given : null);
   }
 
-  /// Açık belgeyi kapatır.
+  /// Hatırlanan şifreyi yalnızca BİR kez verir (yanlışsa sonsuz döngüye girilmez).
+  static PasswordPrompt _rememberedPassword(String? password) =>
+      (request) async => request.attempt == 1 ? password : null;
+
+  void _track(SourceDocument source, String? password) {
+    _sources[source.id] = source;
+    if (password != null) _passwords[source.id] = password;
+  }
+
+  void _recordOpened(SourceDocument source) {
+    unawaited(
+      ref
+          .read(recentFilesControllerProvider.notifier)
+          .recordOpened(path: source.path, name: source.fileName, pageCount: source.pageCount),
+    );
+  }
+
+  /// Görünümü hazırlanmış [next] oturumuna geçer. Önceki oturumun görünümü ve
+  /// TÜM kaynakları (geçmişte kalanlar dahil) ekran güncellendikten SONRA kapatılır.
+  void _activate(EditSession next, SourceDocument source, String? password) {
+    final previousView = _history?.present.viewId;
+    final previousSources = _sources.keys.toList();
+    _sources.clear();
+    _passwords.clear();
+    _track(source, password);
+    _engine.updateView(next.viewId, _specs(next));
+    _history = UndoHistory(next);
+    _saved = next;
+    _transientBase = null;
+    _merging = false;
+    _generation++;
+    _emit();
+    _releaseLater(previousView, previousSources);
+  }
+
+  /// Açık belgeyi kapatır. Kaydetme sürerken kapatılamaz (arayüz önce bekler).
   void close() {
-    final previous = session;
-    if (previous == null) return;
+    if (isSaving) return;
+    if (_history == null && _sources.isEmpty) return;
+    _discardSession();
+  }
+
+  /// Oturumu bitirir; görünüm ve oturumun açtığı TÜM kaynaklar sonra kapatılır.
+  void _discardSession() {
+    final view = _history?.present.viewId;
+    final ids = _sources.keys.toList();
+    _sources.clear();
+    _passwords.clear();
     _history = null;
     _saved = null;
-    state = const DocumentState();
-    _releaseLater(previous);
+    _transientBase = null;
+    _merging = false;
+    _generation++;
+    _emit();
+    _releaseLater(view, ids);
   }
 
   /// Eski belgeleri, onları gösteren widget'lar ağaçtan kalktıktan SONRA kapat.
-  void _releaseLater(EditSession s) {
+  void _releaseLater(String? viewId, List<String> sourceIds) {
+    if (viewId == null && sourceIds.isEmpty) return;
     final engine = _engine;
     Future<void> release() async {
-      await engine.disposeView(s.viewId);
-      for (final id in s.sources.keys) {
+      if (viewId != null) await engine.disposeView(viewId);
+      for (final id in sourceIds) {
         await engine.close(id);
       }
     }
@@ -136,12 +251,20 @@ class DocumentController extends Notifier<DocumentState> {
       _apply((s) => s.addImage(overlay.assetId, asset).upsertOverlay(pageId, overlay));
 
   /// Sürekli düzenleme (ör. sürükleyerek taşıma) başlar: ara adımlar geçmişe eklenmez.
-  void beginTransientEdit() => _transientBase ??= session;
+  ///
+  /// Başlangıç HER ZAMAN şimdiki durumdur. Yarıda kalmış önceki bir sürükleme
+  /// (ör. Esc ile kesilen) varsa önce kendi geri alma adımı olarak işlenir.
+  void beginTransientEdit() {
+    final history = _history;
+    if (history == null || isSaving) return;
+    _commitTransient(history);
+    _transientBase = history.present;
+  }
 
   /// Sürekli düzenleme sırasındaki ara adım.
   void updateTransient(EditSession Function(EditSession) change) {
     final history = _history;
-    if (history == null) return;
+    if (history == null || isSaving) return;
     _transientBase ??= history.present;
     history.replace(change(history.present));
     _emit();
@@ -150,10 +273,17 @@ class DocumentController extends Notifier<DocumentState> {
   /// Sürekli düzenleme biter: başlangıçtan sona TEK geri alma adımı oluşur.
   void endTransientEdit() {
     final history = _history;
+    if (history == null || isSaving) return;
+    _commitTransient(history);
+  }
+
+  /// Bekleyen sürekli düzenlemeyi geçmişe tek adım olarak işler ve başlangıcı sıfırlar.
+  void _commitTransient(UndoHistory<EditSession> history) {
     final base = _transientBase;
+    if (base == null) return;
     _transientBase = null;
-    if (history == null || base == null) return;
     final finalState = history.present;
+    if (identical(base, finalState)) return;
     history.replace(base);
     history.push(finalState);
     _emit();
@@ -161,19 +291,24 @@ class DocumentController extends Notifier<DocumentState> {
 
   void undo() {
     final history = _history;
-    if (history == null || !history.canUndo) return;
+    if (history == null || isSaving) return;
+    _commitTransient(history);
+    if (!history.canUndo) return;
     _sync(history.undo());
   }
 
   void redo() {
     final history = _history;
-    if (history == null || !history.canRedo) return;
+    if (history == null || isSaving) return;
+    _commitTransient(history);
+    if (!history.canRedo) return;
     _sync(history.redo());
   }
 
   void _apply(EditSession Function(EditSession) change) {
     final history = _history;
-    if (history == null) return;
+    if (history == null || isSaving) return;
+    _commitTransient(history);
     final next = change(history.present);
     if (identical(next, history.present)) return;
     history.push(next);
@@ -192,6 +327,7 @@ class DocumentController extends Notifier<DocumentState> {
       canUndo: history?.canUndo ?? false,
       canRedo: history?.canRedo ?? false,
       isDirty: history != null && !identical(history.present, _saved),
+      busy: _busy,
     );
   }
 
@@ -200,18 +336,24 @@ class DocumentController extends Notifier<DocumentState> {
   // ================================================================ Birleştirme
 
   /// Başka bir PDF'in sayfalarını [index] konumuna ekler (varsayılan: sona).
+  ///
+  /// Kaydetme sürüyorsa önce onun bitmesini bekler.
   Future<AppFailure?> insertDocument(String path, {required PasswordPrompt promptPassword, int? index}) async {
-    if (session == null) return null;
-    state = DocumentState(
-      session: state.session,
-      canUndo: state.canUndo,
-      canRedo: state.canRedo,
-      isDirty: state.isDirty,
-      busy: DocumentBusy.merging,
-    );
+    final engine = _engine;
+    await waitForSave();
+    if (!ref.mounted || session == null || _busy != null) return null;
+    final generation = _generation;
+    _merging = true;
+    _emit();
     try {
       await ref.read(pdfFileValidatorProvider).ensureReadablePdf(path);
-      final source = await _engine.open(path, promptPassword: promptPassword);
+      final (source, password) = await _openSource(engine, path, promptPassword);
+      // Bu arada belge kapatıldı ya da başka belgeye geçildiyse ekleme: kaynağı kapat.
+      if (!ref.mounted || generation != _generation || _history == null) {
+        await engine.close(source.id);
+        return null;
+      }
+      _track(source, password);
       _apply((s) => s.insertSource(source, index: index));
       return null;
     } on AppFailure catch (failure) {
@@ -219,7 +361,10 @@ class DocumentController extends Notifier<DocumentState> {
     } catch (error) {
       return OpenFailedFailure(error);
     } finally {
-      if (ref.mounted) _emit();
+      if (generation == _generation) {
+        _merging = false;
+        if (ref.mounted) _emit();
+      }
     }
   }
 
@@ -234,6 +379,35 @@ class DocumentController extends Notifier<DocumentState> {
     return _engine.exportToTemp(plan, nearPath: nearPath);
   }
 
+  /// [task]'ı TEK kaydetme işlemi olarak çalıştırır ("Farklı kaydet", sayfa çıkarma):
+  /// bu sırada düzenleme, kapatma ve başka kaydetmeler engellenir.
+  ///
+  /// Başka bir uzun işlem sürüyorsa çalıştırmaz ve `null` döndürür.
+  /// Not: [task] içinden [open] çağrılmamalı (kaydetmenin bitmesini bekler).
+  Future<T?> runExclusiveSave<T>(Future<T?> Function() task) async {
+    if (_history == null || _busy != null) return null;
+    _beginSaving();
+    try {
+      return await task();
+    } finally {
+      _endSaving();
+    }
+  }
+
+  void _beginSaving() {
+    final history = _history;
+    if (history != null) _commitTransient(history); // yarıda kalan sürükleme de kaydedilsin
+    _saveDone = Completer<void>();
+    _emit();
+  }
+
+  void _endSaving() {
+    final done = _saveDone;
+    _saveDone = null;
+    if (ref.mounted) _emit();
+    done?.complete();
+  }
+
   /// Mevcut sürümü "kaydedildi" olarak işaretler (ör. mobilde sistem iletişim kutusuyla kaydettikten sonra).
   void markSaved() {
     _saved = session;
@@ -242,97 +416,198 @@ class DocumentController extends Notifier<DocumentState> {
 
   /// Değişiklikleri ORİJİNAL dosyanın üzerine yazar. (Onay arayüz katmanında alınır.)
   ///
-  /// Adımlar: geçici dosyaya yaz → belgeyi kapat (Windows dosya kilidi) → geçici
-  /// dosyayı yerine taşı → kaydedilen dosyayı yeniden aç. Taşıma başarısız olursa
-  /// orijinal dosya değişmediği için düzenlemeler kaybolmadan geri yüklenir.
+  /// Adımlar: geçici dosyaya yaz → hedefi tutan kaynakları kapat (Windows dosya
+  /// kilidi) → geçici dosyayı yerine taşı → kaydedilen dosyayı yeniden aç. Taşıma
+  /// başarısız olursa orijinal dosya değişmediği için düzenlemeler (geri al
+  /// geçmişiyle birlikte) geri yüklenir.
   Future<AppFailure?> saveOverwrite() => saveTo(session?.primary.path ?? '');
 
   /// Belgeyi [destination] yoluna kaydeder ve kaydedilen dosyayla çalışmaya devam eder.
   Future<AppFailure?> saveTo(String destination) async {
-    final s = session;
-    if (s == null || destination.isEmpty) return null;
-    final dirtyBefore = state.isDirty;
-    _setBusy(DocumentBusy.saving);
+    if (session == null || destination.isEmpty) return null;
+    // Aynı anda tek kaydetme: ikincisi ilkinin kaynaklarını kapatıp sızıntıya yol açardı.
+    if (_busy != null) return SaveFailedFailure(StateError('Başka bir işlem sürüyor'));
+    _beginSaving();
+    try {
+      return await _saveTo(destination);
+    } finally {
+      _endSaving();
+    }
+  }
+
+  Future<AppFailure?> _saveTo(String destination) async {
+    final engine = _engine;
+    final commit = ref.read(fileCommitterProvider);
+    final history = _history!;
+    final s = history.present;
 
     String temp;
     try {
       temp = await exportToTemp(nearPath: destination);
     } catch (error) {
-      _emit();
       return SaveFailedFailure(error);
     }
+    // Güvenlik ağı: dışa aktarma sırasında oturum değişmemeli (düzenleme kilitli).
+    if (!ref.mounted || !identical(_history, history) || !identical(history.present, s)) {
+      await SafeFileWriter.discard(temp);
+      return SaveFailedFailure(StateError('Belge kaydetme sırasında değişti'));
+    }
 
-    // Görüntüyü boşalt ve dosya tutamaçlarını kapat (üzerine yazabilmek için).
-    _history = null;
-    state = const DocumentState(busy: DocumentBusy.saving);
-    await _endOfFrame();
-    await _engine.disposeView(s.viewId);
-    for (final id in s.sources.keys) {
-      await _engine.close(id);
+    // Yalnızca hedef dosyayı tutan kaynakları kapat (Windows dosya kilidi).
+    // Birleştirilen diğer dosyalar açık kalır.
+    final target = _normalize(destination);
+    final locking = [
+      for (final src in _sources.values)
+        if (_normalize(src.path) == target) src,
+    ];
+    if (locking.isNotEmpty) {
+      // Görüntüyü ekrandan kaldır; görünüm belgesi bu kaynakların sayfalarını gösteriyor.
+      _history = null;
+      _emit();
+      await _endOfFrame();
+      // Kapatma hatası düzenlemeleri kaybettirmemeli: dosya hâlâ kilitliyse taşıma
+      // başarısız olur ve oturum aşağıda geri yüklenir.
+      try {
+        await engine.disposeView(s.viewId);
+      } catch (_) {}
+      for (final src in locking) {
+        _sources.remove(src.id);
+        try {
+          await engine.close(src.id);
+        } catch (_) {}
+      }
     }
 
     try {
-      await SafeFileWriter.commit(temp, destination);
+      await commit(temp, destination);
     } catch (error) {
+      return _recover(history, locking, temp: temp, destination: destination, error: error);
+    }
+
+    // Kaydedilen dosyayı açıp yeni oturuma geç (dışa aktarılan dosya şifresizdir).
+    for (final src in locking) {
+      _passwords.remove(src.id);
+    }
+    final reopened = await _openAsSession(engine, destination);
+    if (reopened == null) {
+      // Dosya kaydedildi ama açılamadı. Kaynakları kapatılmış oturum gösterilemez.
+      if (locking.isNotEmpty && ref.mounted) _discardSession();
+      return OpenFailedFailure(StateError('Kaydedilen dosya açılamadı: $destination'));
+    }
+    return null;
+  }
+
+  /// Şifresiz [path] dosyasını açıp yeni oturum olarak etkinleştirir. Olmazsa `null`.
+  Future<SourceDocument?> _openAsSession(PdfEngine engine, String path) async {
+    SourceDocument? source;
+    try {
+      source = await engine.open(path, promptPassword: (_) async => null);
+      final next = EditSession.fromSource(source);
+      await engine.createView(next.viewId);
+      if (!ref.mounted) return source;
+      _activate(next, source, null);
+      _recordOpened(source);
+      return source;
+    } catch (_) {
+      if (source != null) await engine.close(source.id);
+      return null;
+    }
+  }
+
+  /// Taşıma başarısız: kapatılan kaynakları yeniden açıp oturumu (geçmişiyle) geri yükler.
+  /// Olmazsa düzenlemeler görünür bir kurtarma dosyasına taşınır ve o dosya açılır.
+  Future<AppFailure> _recover(
+    UndoHistory<EditSession> history,
+    List<SourceDocument> closed, {
+    required String temp,
+    required String destination,
+    required Object error,
+  }) async {
+    if (closed.isEmpty) {
+      // Hiçbir şey kapatılmadı: oturum olduğu gibi duruyor.
       await SafeFileWriter.discard(temp);
-      // Orijinal dosyalar değişmedi: yeniden açıp düzenlemeleri geri yükle.
-      final restored = await _restore(s);
-      if (restored != null) {
-        _history = UndoHistory(restored);
-        _saved = dirtyBefore ? null : restored;
-        await _engine.createView(restored.viewId);
-        _sync(restored);
-      } else {
-        _emit();
-      }
+      return SaveFailedFailure(error, fileLocked: true);
+    }
+    if (!ref.mounted) return SaveFailedFailure(error, fileLocked: true);
+
+    final restored = await _restore(history, closed);
+    if (restored != null) {
+      // Geçici dosya ancak geri yükleme başarılı olduktan SONRA silinir.
+      await SafeFileWriter.discard(temp);
       return SaveFailedFailure(error, fileLocked: true);
     }
 
-    // Kaydedilen dosyayı açıp yeni oturuma geç.
-    try {
-      final reopened = await _engine.open(destination, promptPassword: (_) async => null);
-      await _startSession(EditSession.fromSource(reopened));
-      unawaited(
-        ref
-            .read(recentFilesControllerProvider.notifier)
-            .recordOpened(path: reopened.path, name: reopened.fileName, pageCount: reopened.pageCount),
-      );
-      return null;
-    } catch (error) {
-      _emit();
-      return OpenFailedFailure(error);
-    }
+    // Geri yüklenemedi (ör. dosya taşındı / silindi): düzenlemeler kaybolmasın.
+    final recovered = await _keepRecovered(temp, destination);
+    if (!ref.mounted) return SaveFailedFailure(RecoveredCopy(recovered, error), fileLocked: true);
+    _discardSession();
+    // Kurtarılan dosyayla devam et. Açılamasa da dosya diskte duruyor; yolu bildirilir.
+    await _openAsSession(_engine, recovered);
+    return SaveFailedFailure(RecoveredCopy(recovered, error), fileLocked: true);
   }
 
-  /// Kaynakları aynı yollardan yeniden açar ve oturumu onlara bağlar.
-  Future<EditSession?> _restore(EditSession s) async {
+  /// Kapatılan kaynakları aynı yollardan (hatırlanan şifreyle) yeniden açar ve
+  /// TÜM geri al / yinele geçmişini yeni kaynaklara bağlar. Başarısızsa `null`.
+  Future<UndoHistory<EditSession>?> _restore(UndoHistory<EditSession> history, List<SourceDocument> closed) async {
+    final engine = _engine;
+    final reopened = <String, SourceDocument>{};
+    String? viewId;
     try {
-      final replacements = <String, SourceDocument>{};
-      for (final source in s.sources.values) {
-        if (!File(source.path).existsSync()) return null;
-        replacements[source.id] = await _engine.open(source.path, promptPassword: (_) async => null);
+      for (final src in closed) {
+        reopened[src.id] = await engine.open(src.path, promptPassword: _rememberedPassword(_passwords[src.id]));
       }
-      final primary = replacements[s.primarySourceId]!;
-      return s.remapSources(replacements, viewId: 'view-${primary.id}');
+      final primary = reopened[history.present.primarySourceId] ?? reopened.values.first;
+      viewId = 'view-${primary.id}';
+      await engine.createView(viewId);
     } catch (_) {
+      // Kısmen açılanları kapat (sızıntı olmasın).
+      for (final src in reopened.values) {
+        await engine.close(src.id);
+      }
+      if (viewId != null) await engine.disposeView(viewId);
       return null;
     }
+    if (!ref.mounted) return null;
+
+    final newViewId = viewId;
+    final memo = Map<EditSession, EditSession>.identity();
+    EditSession remap(EditSession e) => memo[e] ??= e.remapSources(reopened, viewId: newViewId);
+    final restored = history.map(remap);
+
+    for (final src in closed) {
+      final password = _passwords.remove(src.id);
+      _track(reopened[src.id]!, password);
+    }
+    final saved = _saved;
+    _saved = saved == null ? null : memo[saved];
+    _history = restored;
+    _sync(restored.present);
+    return restored;
   }
 
-  void _setBusy(DocumentBusy busy) => state = DocumentState(
-    session: state.session,
-    canUndo: state.canUndo,
-    canRedo: state.canRedo,
-    isDirty: state.isDirty,
-    busy: busy,
-  );
+  /// Geçici dosyayı hedefin yanına görünür bir adla taşır: `ad (kurtarılan).pdf`.
+  /// Taşınamazsa geçici dosyanın kendi yolunu döndürür (dosya silinmez).
+  static Future<String> _keepRecovered(String temp, String destination) async {
+    final dir = p.dirname(destination);
+    final base = p.basenameWithoutExtension(destination);
+    for (var i = 1; i <= 50; i++) {
+      final candidate = p.join(dir, i == 1 ? '$base (kurtarılan).pdf' : '$base (kurtarılan $i).pdf');
+      if (await File(candidate).exists()) continue;
+      try {
+        await SafeFileWriter.commit(temp, candidate);
+        return candidate;
+      } on FileSystemException {
+        break;
+      }
+    }
+    return temp;
+  }
 
-  /// [destination] açık kaynaklardan birinin yolu mu?
+  /// [destination] açık kaynaklardan birinin yolu mu? (Geçmişte kalan kaynaklar dahil.)
   bool isOpenSource(String destination) {
-    final s = session;
-    if (s == null) return false;
+    if (_sources.isEmpty) return false;
     final target = _normalize(destination);
-    return s.sources.values.any((src) => _normalize(src.path) == target);
+    return _sources.values.any((src) => _normalize(src.path) == target);
   }
 
   static String _normalize(String path) {

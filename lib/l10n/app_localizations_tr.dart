@@ -231,6 +231,11 @@ class AppLocalizationsTr extends AppLocalizations {
       'Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.';
 
   @override
+  String saveRecovered(String path) {
+    return 'Kaydedilemedi. Düzenlemeleriniz şu dosyada korundu: $path';
+  }
+
+  @override
   String exportedMessage(String fileName) {
     return '$fileName oluşturuldu';
   }

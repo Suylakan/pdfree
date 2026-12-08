@@ -16,7 +16,7 @@ import '../../document/application/document_controller.dart';
 import '../../document/domain/page_ref.dart';
 import '../../signature/presentation/signature_sheet.dart';
 
-/// Gömülecek resimler için üst sınır: daha büyükleri (JPEG hariç) küçültülür.
+/// Gömülecek resimler için üst sınır: daha büyükleri (olduğu gibi gömülen JPEG hariç) küçültülür.
 const int _maxImageSide = 2400;
 
 /// Resmi seçtirir ve geçerli sayfanın ortasına yerleştirir.
@@ -66,22 +66,30 @@ Future<void> insertSignature(
 
 /// Resim baytlarını gömülmeye hazırlar: JPEG olduğu gibi kalır (kalite kaybı yok),
 /// diğer biçimler gerekirse küçültülüp PNG'ye çevrilir.
+///
+/// EXIF yön etiketi taşıyan JPEG (telefon fotoğrafları) da PNG'ye çevrilir:
+/// Flutter çözerken resmi EXIF'e göre döndürür, ama PDF görüntüleyiciler EXIF'i
+/// yok sayar; ham JPEG gömülseydi kaydedilen dosyada yan/ters ve basık görünürdü.
 Future<ImageAsset> prepareImageAsset(Uint8List bytes) async {
-  final isJpeg = bytes.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+  final isJpeg = _isJpeg(bytes);
   final descriptorCodec = await ui.instantiateImageCodec(bytes);
   final frame = await descriptorCodec.getNextFrame();
+  // Boyutlar EXIF yönü uygulanmış (ekranda görünen) hâldir.
   final width = frame.image.width;
   final height = frame.image.height;
   frame.image.dispose();
   descriptorCodec.dispose();
 
-  if (isJpeg) return ImageAsset(bytes: bytes, isJpeg: true, pixelWidth: width, pixelHeight: height);
+  if (isJpeg && readJpegExifOrientation(bytes) == 1) {
+    return ImageAsset(bytes: bytes, isJpeg: true, pixelWidth: width, pixelHeight: height);
+  }
 
   final longest = width > height ? width : height;
   if (longest <= _maxImageSide && _isPng(bytes)) {
     return ImageAsset(bytes: bytes, isJpeg: false, pixelWidth: width, pixelHeight: height);
   }
-  // Büyük ya da PNG olmayan (WebP, GIF, BMP…) resmi PNG olarak yeniden kodla.
+  // Büyük, PNG olmayan (WebP, GIF, BMP…) ya da EXIF ile döndürülmüş JPEG resmi,
+  // dik çözülmüş pikselleriyle PNG olarak yeniden kodla.
   final scale = longest > _maxImageSide ? _maxImageSide / longest : 1.0;
   final codec = await ui.instantiateImageCodec(
     bytes,
@@ -102,6 +110,77 @@ Future<ImageAsset> prepareImageAsset(Uint8List bytes) async {
 }
 
 bool _isPng(Uint8List b) => b.length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
+
+bool _isJpeg(Uint8List b) => b.length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+
+/// JPEG'in EXIF yön etiketini (Orientation, 0x0112) okur.
+///
+/// 1 = normal; 2..8 = aynalama ve/veya döndürme. JPEG değilse, etiket yoksa ya da
+/// veri bozuksa 1 döner (hiç hata fırlatmaz). Her iki bayt sırası (II / MM) desteklenir.
+int readJpegExifOrientation(Uint8List bytes) {
+  if (!_isJpeg(bytes)) return 1;
+  final data = ByteData.sublistView(bytes);
+  var offset = 2; // SOI (FF D8) sonrası
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] != 0xFF) return 1; // bozuk işaretçi
+    final marker = bytes[offset + 1];
+    if (marker == 0xFF) {
+      offset++; // doldurma baytı
+      continue;
+    }
+    // Uzunluk alanı olmayan işaretçiler: TEM, RST0..7
+    if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+      offset += 2;
+      continue;
+    }
+    // Görüntü verisi (SOS) ya da dosya sonu (EOI): bundan sonra EXIF gelmez.
+    if (marker == 0xDA || marker == 0xD9) return 1;
+    final length = data.getUint16(offset + 2); // uzunluk baytlarını da içerir
+    final start = offset + 4;
+    final end = offset + 2 + length;
+    if (length < 2 || end > bytes.length) return 1;
+    // APP1 + "Exif\0\0" başlığı; ardından TIFF yapısı gelir.
+    if (marker == 0xE1 && end - start >= 6 && _hasExifHeader(bytes, start)) {
+      final orientation = _tiffOrientation(data, start + 6, end);
+      if (orientation != null) return orientation;
+    }
+    offset = end;
+  }
+  return 1;
+}
+
+bool _hasExifHeader(Uint8List b, int i) =>
+    b[i] == 0x45 && b[i + 1] == 0x78 && b[i + 2] == 0x69 && b[i + 3] == 0x66 && b[i + 4] == 0 && b[i + 5] == 0;
+
+/// TIFF başlığından (IFD0) yön etiketini okur; bulunamazsa `null`.
+int? _tiffOrientation(ByteData data, int tiff, int end) {
+  if (tiff + 8 > end) return null;
+  final Endian endian;
+  switch (data.getUint16(tiff)) {
+    case 0x4949: // "II"
+      endian = Endian.little;
+    case 0x4D4D: // "MM"
+      endian = Endian.big;
+    default:
+      return null;
+  }
+  if (data.getUint16(tiff + 2, endian) != 42) return null;
+  final ifd = tiff + data.getUint32(tiff + 4, endian); // ofsetler TIFF başına göredir
+  if (ifd + 2 > end) return null;
+  final count = data.getUint16(ifd, endian);
+  for (var i = 0; i < count; i++) {
+    final entry = ifd + 2 + i * 12; // etiket(2) tür(2) adet(4) değer(4)
+    if (entry + 12 > end) return null;
+    if (data.getUint16(entry, endian) != 0x0112) continue;
+    final value = switch (data.getUint16(entry + 2, endian)) {
+      3 => data.getUint16(entry + 8, endian), // SHORT (standart)
+      4 => data.getUint32(entry + 8, endian), // LONG (standart dışı ama görülür)
+      _ => 1,
+    };
+    return value >= 1 && value <= 8 ? value : 1;
+  }
+  return null;
+}
 
 PageGeometry _geometryOf(PdfPage page) {
   final turns = page.rotation.index;

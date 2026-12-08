@@ -1,24 +1,28 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/files/file_picker_service.dart';
 import '../../../../core/pdf/models/source_document.dart';
 import '../../../../core/utils/format.dart';
 import '../../../../l10n/app_localizations.dart';
 
 /// Belge bilgileri. Masaüstünde sağ panelde, mobilde alt panelde gösterilir.
 /// (Sonraki özelliklerde araç seçenekleri de bu panele gelecek.)
-class DocumentInfoPanel extends StatelessWidget {
+class DocumentInfoPanel extends ConsumerWidget {
   const DocumentInfoPanel({required this.source, required this.pageCount, super.key});
 
   final SourceDocument source;
   final int pageCount;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
+    // Mobil seçici kopyasının yolu uygulamanın özel önbelleğidir: kullanıcıya anlamsız, gösterilmez.
+    final showLocation = !ref.watch(pickerCopiesProvider).isCopy(source.path);
     final rows = <(String, String)>[
       (l10n.infoFileName, source.fileName),
-      (l10n.infoLocation, source.path),
+      if (showLocation) (l10n.infoLocation, source.path),
       (l10n.infoPageCount, '$pageCount'),
       (l10n.infoFileSize, formatBytes(source.fileSize, locale: locale)),
       (l10n.infoEncrypted, source.isEncrypted ? l10n.yes : l10n.no),

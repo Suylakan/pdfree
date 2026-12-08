@@ -44,4 +44,51 @@ void main() {
     File('${dir.path}/${SignatureRepository.fileName}').writeAsStringSync('{bozuk');
     expect(await repo.load(), isEmpty);
   });
+
+  group('eski konumdan taşıma (Windows: Roaming → Local AppData)', () {
+    late Directory root;
+    late Directory legacy;
+    late Directory local;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('pdfree_sig_move_');
+      legacy = Directory('${root.path}/Roaming');
+      local = Directory('${root.path}/Local');
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    File legacyFile() => File('${legacy.path}/${SignatureRepository.fileName}');
+    File localFile() => File('${local.path}/${SignatureRepository.fileName}');
+
+    test('eski dosya ilk okumada yeni klasöre taşınır, eski kopya silinir', () async {
+      final sig = SavedSignature.fromStrokes(id: 'eski', strokes: strokes, penWidth: 3, color: 1)!;
+      await SignatureRepository(() async => legacy).save([sig]);
+
+      final repo = SignatureRepository(() async => local, legacyDirectory: () async => legacy);
+      expect((await repo.load()).single.id, 'eski');
+      expect(legacyFile().existsSync(), isFalse);
+      expect(localFile().existsSync(), isTrue);
+      expect(File('${localFile().path}.tmp').existsSync(), isFalse);
+    });
+
+    test('yeni konumda dosya varsa korunur, eski kopya yine silinir', () async {
+      SignatureRepository repoAt(Directory d) => SignatureRepository(() async => d);
+      await repoAt(legacy).save([SavedSignature.fromStrokes(id: 'eski', strokes: strokes, penWidth: 3, color: 1)!]);
+      await repoAt(local).save([SavedSignature.fromStrokes(id: 'yeni', strokes: strokes, penWidth: 3, color: 1)!]);
+
+      final repo = SignatureRepository(() async => local, legacyDirectory: () async => legacy);
+      expect((await repo.load()).single.id, 'yeni');
+      expect(legacyFile().existsSync(), isFalse);
+    });
+
+    test('kaydetme de önce taşımayı yapar (eski dosya geride kalmaz)', () async {
+      await SignatureRepository(() async => legacy)
+          .save([SavedSignature.fromStrokes(id: 'eski', strokes: strokes, penWidth: 3, color: 1)!]);
+
+      final repo = SignatureRepository(() async => local, legacyDirectory: () async => legacy);
+      await repo.save([SavedSignature.fromStrokes(id: 'yeni', strokes: strokes, penWidth: 3, color: 1)!]);
+      expect(legacyFile().existsSync(), isFalse);
+      expect((await repo.load()).single.id, 'yeni');
+    });
+  });
 }

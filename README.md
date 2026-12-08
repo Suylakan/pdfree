@@ -12,13 +12,15 @@ Android, iOS, Windows, macOS ve Linux için tek kod tabanı (Flutter).
 | Aşama | Özellik | Durum |
 |---|---|---|
 | 1 | PDF açma, görüntüleme, yakınlaştırma, küçük resimler | ✅ |
-| 1 | Sayfa silme, döndürme, sürükle-bırak sıralama | 🚧 |
-| 1 | Birleştirme, seçili sayfaları çıkarma | 🚧 |
-| 1 | Vurgulama, altı çizme, serbest çizim, not | 🚧 |
-| 1 | Metin kutusu ve resim ekleme | 🚧 |
-| 1 | İmza (çiz, kaydet, tekrar kullan) | 🚧 |
-| 1 | Geri al / yinele | 🚧 |
+| 1 | Sayfa silme, döndürme, sürükle-bırak sıralama | ✅ |
+| 1 | Birleştirme, seçili sayfaları çıkarma | ✅ |
+| 1 | Vurgulama, altı çizme, üstü çizme, serbest çizim, not | ✅ |
+| 1 | Metin kutusu ve resim ekleme | ✅ |
+| 1 | İmza (çiz, kaydet, tekrar kullan) | ✅ |
+| 1 | Geri al / yinele | ✅ |
 | 2 | Form doldurma, sıkıştırma, resimden PDF, tarama, dışa aktarma, şifre | ⏳ |
+
+Ayrıntılı özellik listesi ve test adımları: [docs/ASAMA1_TEST_REHBERI.md](docs/ASAMA1_TEST_REHBERI.md)
 
 ## Geliştirme
 

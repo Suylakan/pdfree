@@ -231,6 +231,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'An open source file cannot be overwritten this way.';
 
   @override
+  String saveRecovered(String path) {
+    return 'Could not save. Your edits were kept in: $path';
+  }
+
+  @override
   String exportedMessage(String fileName) {
     return '$fileName created';
   }

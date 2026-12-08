@@ -181,8 +181,9 @@ final class SignatureOverlay extends BoxOverlay {
   );
 }
 
-/// Resim verisi. Fotoğraflar JPEG olarak aynen gömülür (yeniden sıkıştırma yok);
-/// diğerleri ham piksel olarak gömülür.
+/// Resim verisi. Dik duran JPEG fotoğraflar aynen gömülür (yeniden sıkıştırma yok);
+/// EXIF ile döndürülmüş JPEG'ler ve diğer biçimler dik PNG'ye çevrilip ham piksel
+/// olarak gömülür (PDF görüntüleyiciler EXIF yönünü yok sayar).
 @immutable
 class ImageAsset {
   const ImageAsset({required this.bytes, required this.isJpeg, required this.pixelWidth, required this.pixelHeight});

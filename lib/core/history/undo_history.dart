@@ -6,6 +6,11 @@
 class UndoHistory<T> {
   UndoHistory(T initial, {this.limit = 100}) : assert(limit > 0), _present = initial;
 
+  UndoHistory._(this.limit, List<T> past, this._present, List<T> future) {
+    _past.addAll(past);
+    _future.addAll(future);
+  }
+
   /// Saklanacak en fazla geri alma adımı (bellek sınırı).
   final int limit;
 
@@ -43,6 +48,15 @@ class UndoHistory<T> {
     _present = _future.removeLast();
     return _present;
   }
+
+  /// Geri al ve yinele adımlarıyla birlikte TÜM geçmişi [convert] ile dönüştürülmüş
+  /// yeni bir geçmiş olarak döndürür. Konum ve sınır aynı kalır; bu geçmiş değişmez.
+  UndoHistory<R> map<R>(R Function(T state) convert) => UndoHistory<R>._(
+    limit,
+    [for (final state in _past) convert(state)],
+    convert(_present),
+    [for (final state in _future) convert(state)],
+  );
 
   /// Geçmişi sıfırlar (ör. yeni belge açıldığında veya kaydedildikten sonra değil).
   void reset(T initial) {

@@ -5,11 +5,21 @@ import '../../domain/recent_file.dart';
 
 /// Son açılan bir dosyanın satırı: ad, klasör, tarih, sayfa sayısı.
 class RecentFileTile extends StatelessWidget {
-  const RecentFileTile({required this.file, required this.onOpen, required this.onRemove, super.key});
+  const RecentFileTile({
+    required this.file,
+    required this.onOpen,
+    required this.onRemove,
+    this.showLocation = true,
+    super.key,
+  });
 
   final RecentFile file;
   final VoidCallback onOpen;
   final VoidCallback onRemove;
+
+  /// Klasör satırı gösterilsin mi? Mobil seçici kopyalarında klasör, uygulamanın
+  /// özel önbellek yoludur; kullanıcıya bir anlam taşımadığı için gizlenir.
+  final bool showLocation;
 
   @override
   Widget build(BuildContext context) {
@@ -30,8 +40,10 @@ class RecentFileTile extends StatelessWidget {
         child: const Icon(Icons.picture_as_pdf_outlined),
       ),
       title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('$details\n${file.directory}', maxLines: 2, overflow: TextOverflow.ellipsis),
-      isThreeLine: true,
+      subtitle: showLocation
+          ? Text('$details\n${file.directory}', maxLines: 2, overflow: TextOverflow.ellipsis)
+          : Text(details, maxLines: 1, overflow: TextOverflow.ellipsis),
+      isThreeLine: showLocation,
       trailing: IconButton(tooltip: l10n.homeRemoveRecent, icon: const Icon(Icons.close), onPressed: onRemove),
       onTap: onOpen,
     );

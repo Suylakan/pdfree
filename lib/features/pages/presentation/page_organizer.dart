@@ -44,7 +44,38 @@ class _PageOrganizerState extends ConsumerState<PageOrganizer> {
   /// Sürükleme sırasında bırakılacak konum (göstergeyi çizmek için).
   int? _dropIndex;
 
+  /// Klavye kısayolları (Delete, Ctrl+A, Esc) için odak.
+  ///
+  /// `autofocus` yetmez: düzenleyici ekranı aynı kapsamda zaten odak sahibi
+  /// olduğundan Flutter autofocus isteğini yok sayar; bu yüzden açıkça istenir.
+  final FocusNode _focus = FocusNode(debugLabel: 'PageOrganizer');
+
   DocumentController get _controller => ref.read(documentControllerProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _selectAll(EditSession session) => setState(() => _selected.addAll(session.pages.map((p) => p.id)));
+
+  /// Esc: önce seçimi temizler; seçim yoksa düzenleyiciden çıkar.
+  void _escape() {
+    if (_selected.isEmpty) {
+      widget.onDone();
+    } else {
+      setState(_selected.clear);
+    }
+  }
 
   void _onTap(EditSession session, String pageId) {
     final keys = HardwareKeyboard.instance;
@@ -105,20 +136,26 @@ class _PageOrganizerState extends ConsumerState<PageOrganizer> {
         ? _selected.map(session.indexOfPage).reduce((a, b) => a > b ? a : b) + 1
         : session.pageCount;
 
+    void deleteSelected() {
+      if (hasSelection) _delete(session);
+    }
+
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.delete): () => hasSelection ? _delete(session) : null,
-        const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
-            setState(() => _selected.addAll(session.pages.map((p) => p.id))),
-        const SingleActivator(LogicalKeyboardKey.escape): () => setState(_selected.clear),
+        // macOS'ta "delete" tuşu Backspace gönderir.
+        const SingleActivator(LogicalKeyboardKey.delete): deleteSelected,
+        const SingleActivator(LogicalKeyboardKey.backspace): deleteSelected,
+        const SingleActivator(LogicalKeyboardKey.keyA, control: true): () => _selectAll(session),
+        const SingleActivator(LogicalKeyboardKey.keyA, meta: true): () => _selectAll(session),
+        const SingleActivator(LogicalKeyboardKey.escape): _escape,
       },
       child: Focus(
-        autofocus: true,
+        focusNode: _focus,
         child: Column(
           children: [
             _OrganizerToolbar(
               selectedCount: _selected.length,
-              onSelectAll: () => setState(() => _selected.addAll(session.pages.map((p) => p.id))),
+              onSelectAll: () => _selectAll(session),
               onClearSelection: () => setState(_selected.clear),
               onRotateLeft: hasSelection ? () => _rotate(-1) : null,
               onRotateRight: hasSelection ? () => _rotate(1) : null,
@@ -130,8 +167,12 @@ class _PageOrganizerState extends ConsumerState<PageOrganizer> {
             const Divider(height: 1),
             Expanded(
               child: Listener(
-                // Dokunmatikte çoklu seçim için "seçim modu" davranışı
-                onPointerDown: (e) => _isDesktopClick = e.kind == PointerDeviceKind.mouse,
+                onPointerDown: (e) {
+                  // Dokunmatikte çoklu seçim için "seçim modu" davranışı
+                  _isDesktopClick = e.kind == PointerDeviceKind.mouse;
+                  // Odak başka yere kaçtıysa tıklayınca kısayollar yeniden çalışsın.
+                  if (!_focus.hasFocus) _focus.requestFocus();
+                },
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final columns = (constraints.maxWidth / 170).floor().clamp(2, 12);
@@ -153,7 +194,9 @@ class _PageOrganizerState extends ConsumerState<PageOrganizer> {
                           dragCount: _selected.contains(page.id) ? _selected.length : 1,
                           showDropBefore: _dropIndex == index,
                           showDropAfter: _dropIndex == index + 1 && index == session.pageCount - 1,
-                          onHover: (target) => setState(() => _dropIndex = target),
+                          onHover: (target) {
+                            if (_dropIndex != target) setState(() => _dropIndex = target);
+                          },
                           onDrop: _drop,
                           child: PageThumbnail(
                             document: widget.document,
@@ -203,23 +246,29 @@ class _DraggablePage extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Hücrenin sol yarısına bırakılırsa önüne, sağ yarısına bırakılırsa arkasına.
-        int targetFor(Offset globalPosition) {
+        // İmlecin (parmağın) hücredeki yerine göre: sol yarı → önüne, sağ yarı → arkasına.
+        // Sürüklemeler `pointerDragAnchorStrategy` kullandığı için `details.offset`
+        // doğrudan imlecin küresel konumudur (sayfanın nereden tutulduğundan bağımsız).
+        int targetFor(Offset pointer) {
           final box = context.findRenderObject() as RenderBox?;
-          if (box == null) return index;
-          final local = box.globalToLocal(globalPosition);
-          return local.dx < constraints.maxWidth / 2 ? index : index + 1;
+          if (box == null || !box.hasSize) return index;
+          final local = box.globalToLocal(pointer);
+          return local.dx < box.size.width / 2 ? index : index + 1;
         }
 
-        final feedback = Material(
-          color: Colors.transparent,
-          child: Badge(
-            isLabelVisible: dragCount > 1,
-            label: Text('$dragCount'),
-            child: SizedBox(
-              width: constraints.maxWidth * 0.8,
-              height: constraints.maxHeight * 0.8,
-              child: Opacity(opacity: 0.85, child: child),
+        final feedbackSize = Size(constraints.maxWidth * 0.8, constraints.maxHeight * 0.8);
+        // Önizleme imlecin altında ortalanır (sol-üst köşesi imleçte olmasın).
+        final feedback = Transform.translate(
+          offset: Offset(-feedbackSize.width / 2, -feedbackSize.height / 2),
+          child: Material(
+            color: Colors.transparent,
+            child: Badge(
+              isLabelVisible: dragCount > 1,
+              label: Text('$dragCount'),
+              child: SizedBox.fromSize(
+                size: feedbackSize,
+                child: Opacity(opacity: 0.85, child: child),
+              ),
             ),
           ),
         );
@@ -230,6 +279,7 @@ class _DraggablePage extends StatelessWidget {
         final draggable = isTouchPlatform
             ? LongPressDraggable<String>(
                 data: pageId,
+                dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: feedback,
                 childWhenDragging: Opacity(opacity: 0.35, child: child),
                 onDragEnd: (_) => onHover(null),
@@ -237,6 +287,7 @@ class _DraggablePage extends StatelessWidget {
               )
             : Draggable<String>(
                 data: pageId,
+                dragAnchorStrategy: pointerDragAnchorStrategy,
                 feedback: feedback,
                 childWhenDragging: Opacity(opacity: 0.35, child: child),
                 onDragEnd: (_) => onHover(null),
@@ -244,10 +295,9 @@ class _DraggablePage extends StatelessWidget {
               );
 
         return DragTarget<String>(
-          onMove: (details) => onHover(targetFor(details.offset + Offset(constraints.maxWidth * 0.4, 0))),
+          onMove: (details) => onHover(targetFor(details.offset)),
           onLeave: (_) {},
-          onAcceptWithDetails: (details) =>
-              onDrop(details.data, targetFor(details.offset + Offset(constraints.maxWidth * 0.4, 0))),
+          onAcceptWithDetails: (details) => onDrop(details.data, targetFor(details.offset)),
           builder: (context, candidates, rejected) => Stack(
             children: [
               Positioned.fill(child: draggable),

@@ -21,9 +21,18 @@ Future<void> openPdf(WidgetRef ref, BuildContext context, {String? path, bool fr
   if (_opening) return;
   _opening = true;
   try {
-    // Açık belgede kaydedilmemiş değişiklik varsa önce sor.
+    // Açık belgede kaydedilmemiş değişiklik varsa önce sor (kaydetme sürüyorsa bitmesini bekler).
     if (!await confirmUnsavedChanges(ref, context) || !context.mounted) return;
-    final picked = path ?? await ref.read(filePickerServiceProvider).pickPdf();
+    var picked = path;
+    if (picked == null) {
+      try {
+        picked = await ref.read(filePickerServiceProvider).pickPdf();
+      } catch (error) {
+        // Dosya seçici açılamadı (ör. izin / portal hatası): sessizce kaybolmasın.
+        if (context.mounted) _showFailure(ref, context, OpenFailedFailure(error), path: '', fromRecent: false);
+        return;
+      }
+    }
     if (picked == null || !context.mounted) return;
 
     final failure = await _withProgress(

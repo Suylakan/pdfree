@@ -26,8 +26,6 @@ class PdfCanvas extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final tool = ref.watch(editorToolProvider);
     final hasSelection = ref.watch(overlaySelectionProvider) != null;
-    // Çizim araçlarında ve bir içerik seçiliyken tek parmak/fare sürüklemesi araca ait.
-    final viewerPans = !tool.capturesDrag && !hasSelection;
 
     return PdfViewer(
       // Belgenin ömrünü pdfrx değil biz yönetiriz (autoDispose: false).
@@ -41,7 +39,11 @@ class PdfCanvas extends ConsumerWidget {
           blurRadius: 6,
           offset: const Offset(0, 2),
         ),
-        panEnabled: viewerPans,
+        // Kaydırma hep açık. Çizim / taşıma sürüklemelerini sayfa katmanı isabet testiyle zaten
+        // sahiplenir; görüntüleyici yalnızca katmanın bıraktığını ya da ilettiğini alır (sayfa
+        // arası boşluk, not/metin modu, izleme dörtgeni, iki parmak). Kapatılsaydı izleme
+        // dörtgeniyle ve iki parmakla kaydırma da ölürdü.
+        panEnabled: true,
         // Metin seçimi yalnızca "seç" modunda (çizerken metin seçilmesin).
         textSelectionParams: PdfTextSelectionParams(enabled: tool == EditorTool.select && !hasSelection),
         onPageChanged: (pageNumber) => viewer.currentPage.value = pageNumber,
@@ -54,10 +56,16 @@ class PdfCanvas extends ConsumerWidget {
           }
           return false;
         },
-        // Her sayfanın üstüne işaretleme katmanı (içerikleri oturumdan kendisi izler).
+        // Her sayfanın üstüne işaretleme katmanı (içerikleri oturumdan kendisi izler). Katman,
+        // yuttuğu tekerlek / izleme dörtgeni / iki parmak hareketini denetleyiciye iletir.
         pageOverlaysBuilder: (context, pageRectInViewer, page) => [
           Positioned.fill(
-            child: PageOverlayLayer(page: page, pageIndex: page.pageNumber - 1, size: pageRectInViewer.size),
+            child: PageOverlayLayer(
+              page: page,
+              pageIndex: page.pageNumber - 1,
+              size: pageRectInViewer.size,
+              viewerController: viewer.controller,
+            ),
           ),
         ],
         loadingBannerBuilder: (context, bytesDownloaded, totalBytes) => const Center(child: CircularProgressIndicator()),

@@ -29,8 +29,17 @@ class PdfDropTarget extends ConsumerStatefulWidget {
 class _PdfDropTargetState extends ConsumerState<PdfDropTarget> {
   bool _dragging = false;
 
+  /// Bu hedefin sayfası en üstteki sayfa mı? (son build'de hesaplanır)
+  bool _enabled = true;
+
+  void _setDragging(bool value) {
+    if (mounted && _dragging != value) setState(() => _dragging = value);
+  }
+
   void _onDone(DropDoneDetails details) {
-    setState(() => _dragging = false);
+    _setDragging(false);
+    // Üstü örtülmüş sayfanın hedefi bırakmayı işlemez (çift işlem olmasın).
+    if (!mounted || !_enabled) return;
     final paths = details.files.map((f) => f.path).where((p) => p.isNotEmpty).toList();
     final pdf = paths.where(PdfFileValidator.hasPdfExtension).firstOrNull;
     if (pdf == null) {
@@ -56,9 +65,14 @@ class _PdfDropTargetState extends ConsumerState<PdfDropTarget> {
   Widget build(BuildContext context) {
     if (!PdfDropTarget.isSupported) return widget.child;
     final scheme = Theme.of(context).colorScheme;
+    // desktop_drop görünmeyen hedeflere de olay iletir: üstüne başka bir sayfa
+    // açılınca (ör. Ana ekranın üstünde düzenleyici) hedef kapatılır. Sayfa
+    // durumu değişince bu widget yeniden kurulur ve dinleyici kaldırılır/eklenir.
+    _enabled = ModalRoute.isCurrentOf(context) ?? true;
     return DropTarget(
-      onDragEntered: (_) => setState(() => _dragging = true),
-      onDragExited: (_) => setState(() => _dragging = false),
+      enable: _enabled,
+      onDragEntered: (_) => _setDragging(true),
+      onDragExited: (_) => _setDragging(false),
       onDragDone: _onDone,
       child: Stack(
         children: [
@@ -66,7 +80,7 @@ class _PdfDropTargetState extends ConsumerState<PdfDropTarget> {
           // Sürükleme sırasında yumuşakça beliren vurgulu çerçeve
           IgnorePointer(
             child: AnimatedOpacity(
-              opacity: _dragging ? 1 : 0,
+              opacity: _dragging && _enabled ? 1 : 0,
               duration: const Duration(milliseconds: 150),
               child: Container(
                 margin: const EdgeInsets.all(8),

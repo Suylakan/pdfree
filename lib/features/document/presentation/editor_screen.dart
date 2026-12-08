@@ -143,9 +143,42 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   Future<AppExitResponse> _onExitRequested() async {
-    if (!ref.read(documentControllerProvider).isDirty || !mounted) return AppExitResponse.exit;
+    if (!mounted) return AppExitResponse.exit;
+    // Kaydetme sürüyorsa önce bitmesi beklenir; ardından gerekirse sorulur.
     final proceed = await confirmUnsavedChanges(ref, context);
     return proceed ? AppExitResponse.exit : AppExitResponse.cancel;
+  }
+
+  /// Kaydetme ya da birleştirme sürüyor mu? (Kaydet / geri al vb. kısayollar bu sırada çalışmaz.)
+  bool get _busy => ref.read(documentControllerProvider).busy != null;
+
+  void _save() {
+    if (!_busy) saveDocument(ref, context);
+  }
+
+  void _saveAs() {
+    if (!_busy) saveDocumentAs(ref, context);
+  }
+
+  /// Kaydetme belgeyi kaybettiyse (ör. kaydedildi ama yeniden açılamadı) ana ekrana dön.
+  void _leaveIfDocumentLost() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final docState = ref.read(documentControllerProvider);
+    if (docState.session != null || docState.busy != null) return;
+    _resetTools();
+    final router = GoRouter.of(context);
+    router.canPop() ? router.pop() : router.go(AppRoutes.home);
+  }
+
+  /// Seçili içerik artık yoksa (geri al, başka belge, kaydedip yeniden açma) seçimi kaldır;
+  /// yoksa görüntüleyici kaydırması kapalı kalır ve Sil boş bir geçmiş adımı ekler.
+  void _dropStaleSelection() {
+    if (!mounted) return;
+    final selection = ref.read(overlaySelectionProvider);
+    if (selection == null) return;
+    final session = ref.read(editSessionProvider);
+    final exists = session?.pageById(selection.pageId)?.overlays.any((o) => o.id == selection.overlayId) ?? false;
+    if (!exists) ref.read(overlaySelectionProvider.notifier).clear();
   }
 
   /// Belgeyi kapatıp ana ekrana döner (kaydedilmemiş değişiklik varsa sorar).
@@ -164,7 +197,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _deleteSelection() {
     final selection = ref.read(overlaySelectionProvider);
-    if (selection == null) return;
+    if (selection == null || _controller.isSaving) return;
     ref.read(overlaySelectionProvider.notifier).clear();
     _controller.removeOverlay(selection.pageId, selection.overlayId);
   }
@@ -205,23 +238,37 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   /// Başka bir PDF'i belgeye ekler (birleştirme). Sırayla çalışır.
   void _queueInsertPdf(String? path, {int? index}) {
+    // Hata olsa bile kuyruk hep NORMAL tamamlanır; yoksa sonraki eklemeler hiç çalışmaz.
     _mergeQueue = _mergeQueue.then((_) async {
-      final picked = path ?? await ref.read(filePickerServiceProvider).pickPdf();
-      if (picked == null || !mounted) return;
-      final failure = await _controller.insertDocument(
-        picked,
-        index: index,
-        promptPassword: (request) => showPasswordDialog(context, request),
-      );
-      if (!mounted || failure == null || failure is PasswordCancelledFailure) return;
-      final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure is NotAPdfFailure ? l10n.errorNotPdf : l10n.errorOpenFailed),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      try {
+        await _insertPdf(path, index: index);
+      } catch (_) {
+        if (mounted) _showMergeError(const OpenFailedFailure('merge'));
+      }
     });
+  }
+
+  Future<void> _insertPdf(String? path, {int? index}) async {
+    if (!mounted) return;
+    final picked = path ?? await ref.read(filePickerServiceProvider).pickPdf();
+    if (picked == null || !mounted) return;
+    final failure = await _controller.insertDocument(
+      picked,
+      index: index,
+      promptPassword: (request) => showPasswordDialog(context, request),
+    );
+    if (!mounted || failure == null || failure is PasswordCancelledFailure) return;
+    _showMergeError(failure);
+  }
+
+  void _showMergeError(AppFailure failure) {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(failure is NotAPdfFailure ? l10n.errorNotPdf : l10n.errorOpenFailed),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -231,9 +278,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       if (previous?.viewId != next?.viewId && previous?.primary.path != next?.primary.path) {
         _viewer.currentPage.value = null;
       }
+      // Seçim kontrolü derleme sırasına denk gelmesin diye hemen ardından yapılır.
+      scheduleMicrotask(_dropStaleSelection);
+    });
+    // Kaydetme belgesiz bittiyse (yeniden açılamadı) boş ekranda kalma.
+    ref.listen<DocumentState>(documentControllerProvider, (previous, next) {
+      if (previous?.busy == DocumentBusy.saving && next.busy == null && next.session == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _leaveIfDocumentLost());
+      }
     });
 
     final docState = ref.watch(documentControllerProvider);
+    final saving = docState.busy == DocumentBusy.saving;
     final session = docState.session;
     final viewDoc = session == null ? null : ref.watch(pdfrxEngineProvider).viewDocument(session.viewId);
     final l10n = AppLocalizations.of(context);
@@ -261,10 +317,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       _ZoomOutIntent: CallbackAction<_ZoomOutIntent>(onInvoke: (_) => _viewer.zoomOut()),
       _FitPageIntent: CallbackAction<_FitPageIntent>(onInvoke: (_) => _viewer.fitPage()),
       _CloseDocumentIntent: CallbackAction<_CloseDocumentIntent>(onInvoke: (_) => _closeDocument()),
+      // Kaydetme sürerken bunlar denetleyicide de engellenir; burada ayrıca hiç başlatılmaz.
       _UndoIntent: CallbackAction<_UndoIntent>(onInvoke: (_) => _controller.undo()),
       _RedoIntent: CallbackAction<_RedoIntent>(onInvoke: (_) => _controller.redo()),
-      _SaveIntent: CallbackAction<_SaveIntent>(onInvoke: (_) => saveDocument(ref, context)),
-      _SaveAsIntent: CallbackAction<_SaveAsIntent>(onInvoke: (_) => saveDocumentAs(ref, context)),
+      _SaveIntent: CallbackAction<_SaveIntent>(onInvoke: (_) => _save()),
+      _SaveAsIntent: CallbackAction<_SaveAsIntent>(onInvoke: (_) => _saveAs()),
       _DeleteSelectionIntent: CallbackAction<_DeleteSelectionIntent>(onInvoke: (_) => _deleteSelection()),
       _EscapeIntent: CallbackAction<_EscapeIntent>(onInvoke: (_) => _escape()),
       _ToolIntent: CallbackAction<_ToolIntent>(
@@ -276,7 +333,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     };
 
     return PopScope(
-      canPop: !docState.isDirty,
+      // Kaydetme / birleştirme sürerken geri tuşu önce onun bitmesini bekler.
+      canPop: !docState.isDirty && docState.busy == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           _resetTools();
@@ -293,13 +351,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             autofocus: true,
             child: PdfDropTarget(
               onPdfDropped: _mode == _Mode.organize ? (path) => _queueInsertPdf(path) : null,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final sizeClass = WindowSizeClass.fromWidth(constraints.maxWidth);
-                  return sizeClass.isCompact
-                      ? _buildCompact(context, docState, session, viewDoc)
-                      : _buildWide(context, docState, session, viewDoc, sizeClass);
-                },
+              // Kaydetme sürerken belgeye dokunulamaz (kaydedilen sürüm sabit kalmalı).
+              child: AbsorbPointer(
+                absorbing: saving,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final sizeClass = WindowSizeClass.fromWidth(constraints.maxWidth);
+                    return sizeClass.isCompact
+                        ? _buildCompact(context, docState, session, viewDoc)
+                        : _buildWide(context, docState, session, viewDoc, sizeClass);
+                  },
+                ),
               ),
             ),
           ),
@@ -366,8 +428,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               onToggleOrganize: () => _setMode(_mode == _Mode.view ? _Mode.organize : _Mode.view),
               onUndo: _controller.undo,
               onRedo: _controller.redo,
-              onSave: () => saveDocument(ref, context),
-              onSaveAs: () => saveDocumentAs(ref, context),
+              onSave: docState.busy == null ? _save : null,
+              onSaveAs: docState.busy == null ? _saveAs : null,
               tools: AnnotationToolButtons(
                 onInsertImage: () => _insertImage(session, viewDoc),
                 onInsertSignature: () => _insertSignature(session, viewDoc),
@@ -424,7 +486,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             icon: const Icon(Icons.redo),
             onPressed: docState.canRedo ? _controller.redo : null,
           ),
-          IconButton(tooltip: l10n.actionSave, icon: const Icon(Icons.save_outlined), onPressed: () => saveDocument(ref, context)),
+          IconButton(
+            tooltip: l10n.actionSave,
+            icon: const Icon(Icons.save_outlined),
+            onPressed: docState.busy == null ? _save : null,
+          ),
           PopupMenuButton<String>(
             onSelected: (value) => switch (value) {
               'info' => showModalBottomSheet<void>(
@@ -656,8 +722,10 @@ class _DesktopToolbar extends StatelessWidget {
   final VoidCallback onToggleOrganize;
   final VoidCallback onUndo;
   final VoidCallback onRedo;
-  final VoidCallback onSave;
-  final VoidCallback onSaveAs;
+
+  /// `null` = kaydetme / birleştirme sürüyor (düğmeler pasif).
+  final VoidCallback? onSave;
+  final VoidCallback? onSaveAs;
   final Widget tools;
 
   @override

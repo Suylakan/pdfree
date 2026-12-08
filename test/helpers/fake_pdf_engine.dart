@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -23,7 +24,14 @@ class FakePdfEngine implements PdfEngine {
   final List<PasswordRequest> passwordRequests = [];
   final Map<String, List<PageSpec>> views = {};
   final List<ExportPlan> exportedPlans = [];
+
+  /// Verilirse dışa aktarma bu tamamlanana kadar bekler (kaydetme sırasında olanları test etmek için).
+  Completer<void>? exportGate;
+
   int _next = 0;
+
+  /// Açılıp henüz kapatılmamış kaynaklar (sızıntı kontrolü için).
+  Set<String> get openIds => openedIds.toSet().difference(closedIds.toSet());
 
   @override
   Future<SourceDocument> open(String path, {required PasswordPrompt promptPassword}) async {
@@ -39,6 +47,8 @@ class FakePdfEngine implements PdfEngine {
         if (given == password) break;
       }
     }
+    // Gerçek motor gibi: dosya okunamazsa tutamaç hiç kayda geçmez (sızıntı sayılmaz).
+    final fileSize = await File(path).length();
     final id = 'fake-${_next++}';
     openedIds.add(id);
     return SourceDocument(
@@ -47,7 +57,7 @@ class FakePdfEngine implements PdfEngine {
       fileName: name,
       pageCount: pageCount,
       isEncrypted: password != null,
-      fileSize: await File(path).length(),
+      fileSize: fileSize,
     );
   }
 
@@ -66,6 +76,8 @@ class FakePdfEngine implements PdfEngine {
   @override
   Future<String> exportToTemp(ExportPlan plan, {required String nearPath}) async {
     exportedPlans.add(plan);
+    final gate = exportGate;
+    if (gate != null) await gate.future;
     // Gerçek bir PDF yazmak yerine kaynağı kopyalar (yeniden açılabilsin diye).
     final temp = '$nearPath.fake.tmp';
     await File(temp).writeAsBytes(await File(nearPath).exists() ? await File(nearPath).readAsBytes() : const []);

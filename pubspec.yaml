@@ -17,6 +17,8 @@ dependencies:
 
   # Arayüz: Flutter 3.50 ile Material ayrı pakete taşındı.
   material_ui: ^1.12.0
+  # go_router'ın getirdiği cupertino_ui (iOS geçişleri) bu simge fontunu kullanır.
+  cupertino_icons: ^1.0.8
 
   # Durum yönetimi ve yönlendirme
   flutter_riverpod: ^3.5.0
@@ -42,6 +44,8 @@ dependencies:
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   # Testlerde örnek PDF / resim üretmek için (yalnızca geliştirme)

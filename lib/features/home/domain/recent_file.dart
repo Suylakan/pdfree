@@ -4,12 +4,22 @@ import 'package:path/path.dart' as p;
 /// "Son açılanlar" listesindeki bir kayıt. Yalnızca cihazda saklanır.
 @immutable
 class RecentFile {
-  const RecentFile({required this.path, required this.name, required this.openedAt, this.pageCount});
+  const RecentFile({
+    required this.path,
+    required this.name,
+    required this.openedAt,
+    this.pageCount,
+    this.fileSize,
+  });
 
   final String path;
   final String name;
   final DateTime openedAt;
   final int? pageCount;
+
+  /// Bayt cinsinden boyut. Yalnızca mobilde seçici kopyaları için tutulur:
+  /// aynı belgenin farklı önbellek kopyaları ad + boyutla eşlenir.
+  final int? fileSize;
 
   String get directory => p.dirname(path);
 
@@ -18,6 +28,7 @@ class RecentFile {
     'name': name,
     'openedAt': openedAt.toUtc().toIso8601String(),
     'pageCount': pageCount,
+    if (fileSize != null) 'size': fileSize,
   };
 
   /// Bozuk kayıtta `null` döner (liste okunurken atlanır).
@@ -27,8 +38,15 @@ class RecentFile {
     final name = json['name'];
     final openedAt = DateTime.tryParse(json['openedAt']?.toString() ?? '');
     final pageCount = json['pageCount'];
+    final size = json['size'];
     if (path is! String || path.isEmpty || name is! String || openedAt == null) return null;
-    return RecentFile(path: path, name: name, openedAt: openedAt.toLocal(), pageCount: pageCount is int ? pageCount : null);
+    return RecentFile(
+      path: path,
+      name: name,
+      openedAt: openedAt.toLocal(),
+      pageCount: pageCount is int ? pageCount : null,
+      fileSize: size is int ? size : null,
+    );
   }
 
   @override
@@ -37,8 +55,9 @@ class RecentFile {
       other.path == path &&
       other.name == name &&
       other.openedAt == openedAt &&
-      other.pageCount == pageCount;
+      other.pageCount == pageCount &&
+      other.fileSize == fileSize;
 
   @override
-  int get hashCode => Object.hash(path, name, openedAt, pageCount);
+  int get hashCode => Object.hash(path, name, openedAt, pageCount, fileSize);
 }

@@ -7,7 +7,12 @@ import '../domain/recent_file.dart';
 
 /// Son açılan dosyaları cihazdaki küçük depoda JSON olarak tutar.
 class RecentFilesRepository {
-  RecentFilesRepository(this._store, {this.maxEntries = 15, this.caseInsensitivePaths = false});
+  RecentFilesRepository(
+    this._store, {
+    this.maxEntries = 15,
+    this.caseInsensitivePaths = false,
+    this.isTemporaryCopy = _never,
+  });
 
   static const storageKey = 'recent_files.v1';
 
@@ -16,6 +21,11 @@ class RecentFilesRepository {
 
   /// Windows/macOS dosya sistemleri büyük-küçük harf duyarsızdır.
   final bool caseInsensitivePaths;
+
+  /// Yol, mobil dosya seçicinin önbellek kopyası mı? (Masaüstünde hep `false`.)
+  final bool Function(String path) isTemporaryCopy;
+
+  static bool _never(String _) => false;
 
   Future<List<RecentFile>> load() async {
     final raw = await _store.getString(storageKey);
@@ -33,11 +43,23 @@ class RecentFilesRepository {
   Future<void> save(List<RecentFile> files) =>
       _store.setString(storageKey, jsonEncode([for (final f in files) f.toJson()]));
 
-  /// [file]'ı listenin başına koyar; aynı yol varsa eskisini siler, sınırı uygular.
+  /// [file]'ı listenin başına koyar; aynı dosya varsa eskisini siler, sınırı uygular.
   List<RecentFile> withOpened(List<RecentFile> current, RecentFile file) {
     final key = normalize(file.path);
-    return [file, ...current.where((f) => normalize(f.path) != key)].take(maxEntries).toList(growable: false);
+    return [
+      file,
+      ...current.where((f) => normalize(f.path) != key && !_sameCopiedDocument(f, file)),
+    ].take(maxEntries).toList(growable: false);
   }
+
+  /// Mobilde seçici aynı belgeyi her seferinde yeni bir önbellek yoluna kopyalar:
+  /// iki kopya, adları ve boyutları aynıysa aynı belge sayılır.
+  bool _sameCopiedDocument(RecentFile a, RecentFile b) =>
+      a.fileSize != null &&
+      a.fileSize == b.fileSize &&
+      a.name == b.name &&
+      isTemporaryCopy(a.path) &&
+      isTemporaryCopy(b.path);
 
   List<RecentFile> without(List<RecentFile> current, String path) {
     final key = normalize(path);

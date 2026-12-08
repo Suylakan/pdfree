@@ -108,6 +108,9 @@ void main() {
 
       s = s.removeOverlay(pageId, 'o1');
       expect(s.pages.last.overlays, isEmpty);
+
+      expect(identical(s.removeOverlay(pageId, 'o1'), s), isTrue, reason: 'olmayan içerik: oturum değişmez');
+      expect(identical(s.removeOverlay('yok', 'o1'), s), isTrue);
     });
 
     test('kaynakları yeniden eşleme düzenlemeleri korur', () {

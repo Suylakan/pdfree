@@ -140,8 +140,13 @@ class EditSession {
     });
   }
 
-  EditSession removeOverlay(String pageId, String overlayId) =>
-      _mapPage(pageId, (p) => p.copyWith(overlays: p.overlays.where((o) => o.id != overlayId).toList()));
+  /// İçeriği siler. Böyle bir içerik yoksa oturum DEĞİŞMEZ (aynı nesne döner),
+  /// böylece geçmişe boş bir adım eklenmez ve yinele yığını silinmez.
+  EditSession removeOverlay(String pageId, String overlayId) {
+    final page = pageById(pageId);
+    if (page == null || !page.overlays.any((o) => o.id == overlayId)) return this;
+    return _mapPage(pageId, (p) => p.copyWith(overlays: p.overlays.where((o) => o.id != overlayId).toList()));
+  }
 
   EditSession addImage(String assetId, ImageAsset asset) => _with(images: {...images, assetId: asset});
 

@@ -47,6 +47,15 @@ class PdfrxPdfEngine implements PdfEngine {
       rethrow;
     }
 
+    // Boyut, belge kaydedilmeden ÖNCE okunur: hata olursa tutamaç sızmasın.
+    final int fileSize;
+    try {
+      fileSize = await File(path).length();
+    } catch (_) {
+      await document.dispose();
+      rethrow;
+    }
+
     // Kalan sayfaların ölçülerini arka planda yükle (güvenli, tekrar çağrılabilir).
     unawaited(document.loadPagesProgressively());
 
@@ -59,7 +68,7 @@ class PdfrxPdfEngine implements PdfEngine {
       fileName: fileName,
       pageCount: document.pages.length,
       isEncrypted: document.isEncrypted,
-      fileSize: await File(path).length(),
+      fileSize: fileSize,
     );
   }
 
@@ -100,9 +109,22 @@ class PdfrxPdfEngine implements PdfEngine {
   void updateView(String viewId, List<PageSpec> pages) {
     final view = _views[viewId];
     if (view == null) return; // görünüm kapatılmış
-    // Aynı tarifli sayfa için hep AYNI nesneyi ver: pdfrx değişmeyenleri yeniden çizmez.
-    view.document.pages = [for (final spec in pages) view.cache[spec] ??= _pageFor(spec)];
+    view.document.pages = [for (final spec in pages) _viewPage(view, spec)];
     view.cache.removeWhere((spec, _) => !pages.contains(spec));
+  }
+
+  /// Aynı tarifli sayfa için hep AYNI nesneyi verir: pdfrx değişmeyenleri yeniden çizmez.
+  ///
+  /// Ama kaynak sayfa nesnesi değiştiyse (ilerlemeli yükleme, ölçülmemiş yer tutucuyu
+  /// tahmini boyut / dönüşle açar, sonra gerçeğiyle değiştirir) önbellek yenilenir;
+  /// yoksa her düzenlemede görüntüleyiciye eski yer tutucu geri verilirdi.
+  PdfPage _viewPage(_ViewState view, PageSpec spec) {
+    final source = _sourcePage(spec);
+    final cached = view.cache[spec];
+    if (cached != null && identical(cached.source, source)) return cached.shown;
+    final shown = _rotated(source, spec.quarterTurns);
+    view.cache[spec] = (source: source, shown: shown);
+    return shown;
   }
 
   @override
@@ -111,12 +133,17 @@ class PdfrxPdfEngine implements PdfEngine {
     await view?.document.dispose();
   }
 
-  PdfPage _pageFor(PageSpec spec) {
+  PdfPage _pageFor(PageSpec spec) => _rotated(_sourcePage(spec), spec.quarterTurns);
+
+  /// Kaynak belgedeki GÜNCEL sayfa nesnesi.
+  PdfPage _sourcePage(PageSpec spec) {
     final document = _documents[spec.sourceId];
     if (document == null) throw StateError('Kaynak belge kapalı: ${spec.sourceId}');
-    final page = document.pages[spec.sourceIndex];
-    return spec.quarterTurns == 0 ? page : page.rotatedBy(PdfPageRotation.values[spec.quarterTurns & 3]);
+    return document.pages[spec.sourceIndex];
   }
+
+  static PdfPage _rotated(PdfPage page, int quarterTurns) =>
+      quarterTurns == 0 ? page : page.rotatedBy(PdfPageRotation.values[quarterTurns & 3]);
 
   // ------------------------------------------------------------------ Dışa aktarma
 
@@ -176,7 +203,9 @@ class _ViewState {
   _ViewState(this.document);
 
   final PdfDocument document;
-  final Map<PageSpec, PdfPage> cache = {};
+
+  /// Tarif → (üretildiği kaynak sayfa nesnesi, görünümde gösterilen sayfa).
+  final Map<PageSpec, ({PdfPage source, PdfPage shown})> cache = {};
 }
 
 /// pdfrx'e özgü motor (görüntüleyici bu sağlayıcıdan belge tutamacını alır).

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/files/file_picker_service.dart';
 import '../../../core/layout/breakpoints.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../document/presentation/open_pdf_flow.dart';
@@ -197,12 +198,15 @@ class _RecentList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final copies = ref.watch(pickerCopiesProvider);
     return SliverList.builder(
       itemCount: files.length,
       itemBuilder: (context, index) {
         final file = files[index];
         return RecentFileTile(
           file: file,
+          // Mobil seçici kopyasının klasörü uygulamanın özel önbelleğidir: gösterme.
+          showLocation: !copies.isCopy(file.path),
           onOpen: () => openPdf(ref, context, path: file.path, fromRecent: true),
           onRemove: () => ref.read(recentFilesControllerProvider.notifier).remove(file.path),
         );

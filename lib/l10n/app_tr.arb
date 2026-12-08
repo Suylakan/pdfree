@@ -86,6 +86,8 @@
   "saveFailed": "Kaydedilemedi",
   "saveFailedLocked": "Kaydedilemedi: dosya başka bir uygulamada açık olabilir. Kopya olarak kaydetmeyi deneyin.",
   "saveCannotOverwriteOpen": "Açık bir kaynak dosyanın üzerine bu yolla yazılamaz.",
+  "saveRecovered": "Kaydedilemedi. Düzenlemeleriniz şu dosyada korundu: {path}",
+  "@saveRecovered": { "placeholders": { "path": { "type": "String" } } },
   "exportedMessage": "{fileName} oluşturuldu",
   "@exportedMessage": { "placeholders": { "fileName": { "type": "String" } } },
 

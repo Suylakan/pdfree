@@ -77,6 +77,7 @@
   "saveFailed": "Could not save",
   "saveFailedLocked": "Could not save: the file may be open in another app. Try saving a copy.",
   "saveCannotOverwriteOpen": "An open source file cannot be overwritten this way.",
+  "saveRecovered": "Could not save. Your edits were kept in: {path}",
   "exportedMessage": "{fileName} created",
 
   "pagesOrganize": "Organize pages",
