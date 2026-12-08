@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,17 +138,24 @@ class _FormFieldView extends ConsumerWidget {
     return MouseRegion(
       cursor: widget.kind == FormFieldKind.text ? SystemMouseCursors.text : SystemMouseCursors.click,
       opaque: false,
-      child: GestureDetector(
-        // Yarı saydam ve içi isabet almaz: sürükleme / iki parmak / tekerlek
-        // görüntüleyiciye de ulaşır (alanın üstünden de kaydırılır).
-        behavior: HitTestBehavior.translucent,
-        onTapUp: (details) => _onTap(context, ref, details),
-        child: IgnorePointer(child: decorated),
-      ),
+      child: widget.kind == FormFieldKind.checkbox || widget.kind == FormFieldKind.radio
+          // Kutu / radyo: hareket yarışmasına girmeden ANINDA değişir.
+          ? _QuickTap(
+              onTap: (globalPosition) => _onTap(context, ref, globalPosition),
+              child: IgnorePointer(child: decorated),
+            )
+          // Metin / liste / imza: dokunma yarışmayı kazanır, böylece görüntüleyici
+          // aynı dokunuşla odağı geri almaz (açılan düzenleyici hemen kapanmaz).
+          // Yarı saydam: sürükleme ve iki parmak yine görüntüleyiciye ulaşır.
+          : GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTapUp: (details) => _onTap(context, ref, details.globalPosition),
+              child: IgnorePointer(child: decorated),
+            ),
     );
   }
 
-  Future<void> _onTap(BuildContext context, WidgetRef ref, TapUpDetails details) async {
+  Future<void> _onTap(BuildContext context, WidgetRef ref, Offset globalPosition) async {
     final controller = _controller(ref);
     if (controller.isSaving) return;
     ref.read(overlaySelectionProvider.notifier).clear();
@@ -159,7 +167,7 @@ class _FormFieldView extends ConsumerWidget {
       case FormFieldKind.radio:
         if (!widget.isOnFor(_value)) controller.setFormValue(widget.name, widget.exportValue);
       case FormFieldKind.combo || FormFieldKind.list:
-        await _chooseOption(context, ref, details.globalPosition);
+        await _chooseOption(context, ref, globalPosition);
       case FormFieldKind.signature:
         await insertSignature(ref, context, page: page, pageRef: pageRef, into: widget.rect);
       default:
@@ -180,6 +188,62 @@ class _FormFieldView extends ConsumerWidget {
       ],
     );
     if (picked != null) _controller(ref).setFormValue(widget.name, picked);
+  }
+}
+
+/// Hareket yarışmasına (gesture arena) girmeden dokunmayı algılar: basıp kısa sürede,
+/// yerinden pek oynamadan bırakılan işaretçi = dokunma. Olaylar görüntüleyiciye de
+/// ulaşır (yarı saydam), böylece alanın üstünden kaydırma ve yakınlaştırma sürer.
+class _QuickTap extends StatefulWidget {
+  const _QuickTap({required this.onTap, required this.child});
+
+  final void Function(Offset globalPosition) onTap;
+  final Widget child;
+
+  @override
+  State<_QuickTap> createState() => _QuickTapState();
+}
+
+class _QuickTapState extends State<_QuickTap> {
+  int? _pointer;
+  Offset _down = Offset.zero;
+  final Stopwatch _clock = Stopwatch();
+
+  /// Aynı anda ikinci parmak değdiyse (yakınlaştırma) dokunma sayılmaz.
+  int _pointers = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        _pointers++;
+        // Yalnızca birincil düğme / tek parmak.
+        if (_pointers > 1 || (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton)) {
+          _pointer = null;
+          return;
+        }
+        _pointer = e.pointer;
+        _down = e.position;
+        _clock
+          ..reset()
+          ..start();
+      },
+      onPointerUp: (e) {
+        _pointers = (_pointers - 1).clamp(0, 10);
+        if (e.pointer != _pointer) return;
+        _pointer = null;
+        final slop = e.kind == PointerDeviceKind.touch ? kTouchSlop : kPrecisePointerHitSlop * 2;
+        if ((e.position - _down).distance <= slop && _clock.elapsed < const Duration(milliseconds: 600)) {
+          widget.onTap(e.position);
+        }
+      },
+      onPointerCancel: (e) {
+        _pointers = (_pointers - 1).clamp(0, 10);
+        if (e.pointer == _pointer) _pointer = null;
+      },
+      child: widget.child,
+    );
   }
 }
 
