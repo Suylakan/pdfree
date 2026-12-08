@@ -18,9 +18,14 @@ Android, iOS, Windows, macOS ve Linux için tek kod tabanı (Flutter).
 | 1 | Metin kutusu ve resim ekleme | ✅ |
 | 1 | İmza (çiz, kaydet, tekrar kullan) | ✅ |
 | 1 | Geri al / yinele | ✅ |
-| 2 | Form doldurma, sıkıştırma, resimden PDF, tarama, dışa aktarma, şifre | ⏳ |
+| 2 | Form doldurma (metin, kutu, radyo, liste, imza alanı) | ✅ |
+| 2 | Sıkıştırma (3 kalite seviyesi) | ✅ |
+| 2 | Resimlerden PDF ve kamerayla belge tarama (kenar bulma, filtreler) | ✅ |
+| 2 | Sayfaları resim olarak kaydetme (PNG / JPEG, 72–300 dpi) | ✅ |
+| 2 | Şifre ekleme / kaldırma (AES-256) | ✅ |
+| 3 | Metin düzenleme, OCR | ⏳ |
 
-Ayrıntılı özellik listesi ve test adımları: [docs/ASAMA1_TEST_REHBERI.md](docs/ASAMA1_TEST_REHBERI.md)
+Ayrıntılı özellik listesi ve test adımları: [Aşama 1](docs/ASAMA1_TEST_REHBERI.md), [Aşama 2](docs/ASAMA2_TEST_REHBERI.md)
 
 ## Geliştirme
 
@@ -51,9 +56,17 @@ lib/
 ```
 
 Düzenlemeler orijinal PDF'e anında yazılmaz: bellekte değişmez bir `EditSession`
-(kaynak dosyalar + sayfa listesi + katmanlar) tutulur. Kaydederken yeni PDF, PDFium
-arka plan iş parçacığında üretilir, geçici dosyaya yazılır ve atomik olarak yerine
-taşınır. Orijinal dosyanın üzerine yazmadan önce her zaman onay istenir.
+(kaynak dosyalar + sayfa listesi + katmanlar + form değerleri + şifre) tutulur.
+
+Kaydetme üç adımdır:
+1. **PDFium** (arka plan iş parçacığında) ana dosyayı diskten bağımsız olarak açar; form
+   değerlerini yazar, sayfaları içe aktarır / siler / sıralar / döndürür, işaretlemeleri
+   ekler. Yer imleri, form alanları ve belge bilgileri korunur.
+2. **PDF temizleyici** (`lib/core/pdf/postprocess/`, saf Dart, ayrı isolate): silinen
+   sayfaların ve eski form değerlerinin artıklarını atar, kayıpsız sıkıştırır, istenirse
+   resimleri yeniden sıkıştırır ve AES-256 ile şifreler.
+3. Sonuç yeniden açılıp doğrulanır, geçici dosyadan atomik olarak yerine taşınır.
+   Orijinal dosyanın üzerine yazmadan önce her zaman onay istenir.
 
 ## Lisans
 

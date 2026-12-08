@@ -67,4 +67,73 @@ Başlıkta 🔒 simgesi görünür. **Şifreyi değiştir / kaldır** aynı men�
 **Nasıl test edilir:** Bir belgeye şifre koyup "Farklı kaydet" ile kaydedin; Edge/Acrobat'ta
 açarken şifre sorulduğunu görün. PDFree'de açıp "Şifreyi kaldır" → kaydet → artık sorulmaz.
 
-<!-- 9, 10, 11: sıkıştırma, resimlerden PDF + tarama, sayfaları resim olarak kaydetme — entegrasyondan sonra doldurulacak -->
+## 9. Sıkıştırma (kalite seviyeleriyle)
+
+**Ne yapıldı:** ⋮ menüsü → **PDF'i sıkıştır…** Üç seviye:
+
+| Seviye | Resimlerin en uzun kenarı | JPEG kalitesi | Ne zaman |
+|---|---|---|---|
+| Yüksek kalite | 2400 px | 85 | Baskı; kayıpsız resimler JPEG'e çevrilmez |
+| Dengeli (önerilen) | 1600 px | 72 | Ekran ve normal baskı |
+| En küçük dosya | 1100 px | 55 | E-posta / mesaj |
+
+Ayrıca her seviyede: sıkıştırılmamış akışlar kayıpsız sıkıştırılır, kullanılmayan nesneler
+atılır. Sonuç "12,4 MB → 3,1 MB (%75 küçüldü)" gibi gösterilir; **"Sıkıştırılmış kopyayı kaydet"**
+ile ayrı bir dosyaya yazılır (açık belge ve orijinal dosya değişmez). Dosya zaten küçükse
+bunu söyler ve yeni dosya önermez. Saydamlık maskeleri, CMYK / paletli / özel renk uzaylı
+resimler bozulmasın diye dokunulmadan bırakılır.
+
+**Nasıl test edilir:** Telefonla çekilmiş fotoğraflardan oluşan büyük bir PDF açın →
+Dengeli → boyut farkını görün → kaydedip başka okuyucuda açın.
+
+## 10. Resimlerden PDF ve kamerayla belge tarama
+
+**Ne yapıldı:** Ana ekranda **Araçlar** bölümü:
+- **Resimlerden PDF** (tüm platformlar): resim ekleyin (masaüstünde pencereye sürükleyip
+  bırakabilirsiniz), sürükleyerek sıralayın, döndürün, silin. Sayfa boyutu A4 / Letter /
+  Resme uy, kenar boşluğu Yok / Dar / Normal. Yatay resimler yatay sayfaya konur.
+- **Belge tara** (Android / iOS): sistem kamerasıyla çekin → kâğıdın kenarları **otomatik
+  bulunur** → köşeleri sürükleyerek düzeltin → filtre seçin (**Orijinal / Belge / Gri /
+  Siyah-beyaz**) → "+" ile hemen sonraki sayfayı çekin. Tüm görüntü işleme arka planda ve
+  cihazda yapılır (Google ML Kit gibi veri gönderen bileşen kullanılmaz; kamera izni bile
+  istenmez, sistem kamera uygulaması kullanılır).
+- Her resme dokunarak sonradan da **Kırp ve düzelt** yapılabilir.
+- **PDF oluştur** → belge "Taranan belge 2026-12-08 14.30.pdf" adıyla düzenleyicide açılır;
+  işaretleme, imza vb. eklenebilir. "Kaydet" yeri sorar. Kaydetmeden kapatırsanız
+  uyarılırsınız; geçici dosyalar silinir.
+- JPEG fotoğraflar yeniden sıkıştırılmadan (kalite kaybı olmadan) gömülür; telefonun yan
+  çektiği fotoğraflar doğru yönde yerleşir.
+
+**Nasıl test edilir:** Masaüstünde 3–4 fotoğraf sürükleyip bırakın, birini döndürün, birini
+kırpın, "PDF oluştur" → düzenleyicide kontrol edip kaydedin. Telefonda "Belge tara" ile bir
+sayfayı masaya koyup çekin; kenarların bulunduğunu ve "Belge" filtresinin gölgeyi temizlediğini görün.
+
+## 11. Sayfaları resim olarak kaydetme
+
+**Ne yapıldı:** ⋮ menüsü → **Resim olarak kaydet…** Tüm sayfalar ya da geçerli sayfa,
+PNG ya da JPEG, 72 / 150 / 300 dpi. İşaretlemeler, metinler, imzalar ve doldurulmuş form
+değerleri resimde görünür (kaydedilecek PDF ile birebir aynı). Masaüstünde birden çok sayfa
+seçtiğiniz klasöre `belge-001.png`… olarak yazılır (var olan dosyaların üzerine asla yazılmaz);
+telefonda tek sayfa resim, çok sayfa ZIP olarak kaydedilir. Uzun işlemler iptal edilebilir.
+
+**Nasıl test edilir:** Birkaç işaretleme ekleyin → 300 dpi PNG olarak tüm sayfaları bir
+klasöre kaydedin → resimleri açıp işaretlemelerin göründüğünü kontrol edin.
+
+## Doğrulama
+
+- `flutter test`: 244 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
+  silinen sayfa/eski form değeri artığı kalmaması, sıkıştırma, resimden PDF, tarama işleme).
+- `integration_testpp_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu +
+  formu arayüzden doldurup kaydetme.
+- Android release APK derleniyor; birleştirilmiş manifestte **INTERNET izni yok**.
+
+## Bilinen sınırlar
+
+- macOS, iOS ve Linux bu makinede derlenmedi.
+- Kamerayla tarama yalnızca Android / iOS'ta; masaüstünde "Resimlerden PDF" kullanılır.
+- Kenar bulma tek eşikli bir yöntemdir: kâğıt arka plandan koyuysa ya da çok güçlü gölge
+  varsa köşeler elle ayarlanır.
+- Şifre korumasında izin kısıtlamaları (yazdırma / kopyalama yasağı) henüz yok; sahip
+  şifresi açılış şifresiyle aynıdır.
+- Formlarda JavaScript hesaplamaları ve XFA formları desteklenmez.
+
