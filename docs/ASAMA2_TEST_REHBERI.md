@@ -123,7 +123,7 @@ klasöre kaydedin → resimleri açıp işaretlemelerin göründüğünü kontro
 
 - `flutter test`: 244 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
   silinen sayfa/eski form değeri artığı kalmaması, sıkıştırma, resimden PDF, tarama işleme).
-- `integration_testpp_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu +
+- `integration_test/app_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu +
   formu arayüzden doldurup kaydetme.
 - Android release APK derleniyor; birleştirilmiş manifestte **INTERNET izni yok**.
 
