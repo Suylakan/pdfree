@@ -12,6 +12,12 @@ final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 abstract final class AppRoutes {
   static const home = '/';
   static const editor = '/editor';
+
+  /// Resimlerden PDF oluşturma.
+  static const convert = '/convert';
+
+  /// Kamerayla belge tarama (Android / iOS).
+  static const scan = '/scan';
 }
 
 final routerProvider = Provider<GoRouter>((ref) {

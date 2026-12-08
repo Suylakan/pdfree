@@ -1,5 +1,11 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../app/router.dart';
 
 import '../../../core/files/file_picker_service.dart';
 import '../../../core/layout/breakpoints.dart';
@@ -45,6 +51,7 @@ class HomeScreen extends ConsumerWidget {
                 child: CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(child: _Hero(compact: compact)),
+                    SliverToBoxAdapter(child: _Tools(compact: compact)),
                     SliverToBoxAdapter(
                       child: _RecentHeader(
                         canClear: recent.value?.isNotEmpty ?? false,
@@ -140,6 +147,94 @@ class _Hero extends ConsumerWidget {
                   ),
                 ],
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kamera ile tarama yalnızca telefon / tablette.
+bool get _canScan => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+/// Belge açmadan kullanılan araçlar: resimlerden PDF ve belge tarama.
+class _Tools extends StatelessWidget {
+  const _Tools({required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tiles = [
+      if (_canScan)
+        _ToolCard(
+          icon: Icons.document_scanner_outlined,
+          title: l10n.homeScan,
+          subtitle: l10n.homeScanHint,
+          onTap: () => context.push(AppRoutes.scan),
+        ),
+      _ToolCard(
+        icon: Icons.photo_library_outlined,
+        title: l10n.homeImagesToPdf,
+        subtitle: l10n.homeImagesToPdfHint,
+        onTap: () => context.push(AppRoutes.convert),
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: compact
+          ? Column(children: [for (final t in tiles) Padding(padding: const EdgeInsets.only(bottom: 8), child: t)])
+          : Row(
+              children: [
+                for (var i = 0; i < tiles.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(child: tiles[i]),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _ToolCard extends StatelessWidget {
+  const _ToolCard({required this.icon, required this.title, required this.subtitle, required this.onTap});
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Card.outlined(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: scheme.secondaryContainer,
+                child: Icon(icon, color: scheme.onSecondaryContainer),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
             ],
           ),
         ),
