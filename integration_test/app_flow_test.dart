@@ -10,9 +10,12 @@ import 'package:pdfree/app/router.dart';
 import 'package:pdfree/core/pdf/models/form_field.dart';
 import 'package:pdfree/core/pdf/models/page_overlay.dart';
 import 'package:pdfree/core/pdf/pdfrx/pdfrx_pdf_engine.dart';
+import 'package:pdfree/features/convert/application/convert_controller.dart';
+import 'package:pdfree/features/convert/presentation/images_to_pdf_screen.dart';
 import 'package:pdfree/features/document/application/document_controller.dart';
 import 'package:pdfree/features/home/presentation/home_screen.dart';
 import 'package:pdfree/features/pages/presentation/page_organizer.dart';
+import 'package:image/image.dart' as img;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdfrx/pdfrx.dart';
 
@@ -192,6 +195,55 @@ void main() {
     expect(saved.byName('ad').single.value, 'Ayşe Yılmaz');
     expect(saved.byName('onay').single.checked, isTrue);
     expect(saved.originalValue('onay'), isNot(kFormOff));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('resimlerden PDF: resim ekle → döndür → PDF oluştur → adsız belge düzenleyicide', (tester) async {
+    await pdfrxFlutterInitialize();
+    final dir = Directory.systemTemp.createTempSync('pdfree_it_img_');
+    final paths = <String>[];
+    for (final (i, size) in [(1, (600, 400)), (2, (300, 500))]) {
+      final file = File('${dir.path}/foto$i.jpg');
+      await file.writeAsBytes(img.encodeJpg(img.Image(width: size.$1, height: size.$2)..clear(img.ColorRgb8(40 * i, 120, 200))));
+      paths.add(file.path);
+    }
+
+    await tester.pumpWidget(const ProviderScope(child: PdfreeApp()));
+    await settle(tester);
+    // Ana ekrandaki araç kartı
+    await tester.tap(find.text('Resimlerden PDF').first);
+    await settle(tester, 20);
+    expect(find.byType(ImagesToPdfScreen), findsOneWidget);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(ImagesToPdfScreen)));
+    // Dosya seçici penceresi yerine doğrudan ekle.
+    expect(await container.read(convertControllerProvider.notifier).addFiles(paths), 0);
+    await settle(tester, 20);
+    expect(container.read(convertControllerProvider).items, hasLength(2));
+
+    // İkinci sayfayı döndür
+    await tester.tap(find.byTooltip('Döndür').last);
+    await settle(tester, 5);
+    expect(container.read(convertControllerProvider).items.last.quarterTurns, 1);
+
+    await tester.tap(find.text('PDF oluştur'));
+    DocumentState state() => container.read(documentControllerProvider);
+    for (var i = 0; i < 150 && state().session == null; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await settle(tester, 40);
+    expect(find.byType(PdfViewer), findsOneWidget);
+    expect(state().isUntitled, isTrue);
+    expect(state().isDirty, isTrue, reason: 'adsız belge kaydedilene kadar değişmiş sayılır');
+    expect(state().session!.pageCount, 2);
+    expect(state().session!.primary.fileName, startsWith('Resimlerden PDF '));
+
+    // Oluşturulan PDF: iki sayfa da yatay A4 (ikincisi dikey resim + 90°).
+    final doc = await PdfDocument.openFile(state().session!.primary.path);
+    for (final page in doc.pages) {
+      expect(page.width, greaterThan(page.height));
+    }
+    await doc.dispose();
     expect(tester.takeException(), isNull);
   });
 }
