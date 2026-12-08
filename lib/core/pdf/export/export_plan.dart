@@ -2,9 +2,13 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/form_field.dart';
 import '../models/page_overlay.dart' show MarkupKind;
 
 export '../models/page_overlay.dart' show MarkupKind;
+
+/// Görüntü sıkıştırma seviyesi (kayıpsız temizlik her kayıtta yapılır).
+enum CompressionLevel { none, high, balanced, small }
 
 /// Kaydedilecek belgenin tarifi: hangi kaynaktan hangi sayfa, hangi dönüşle ve
 /// üzerine hangi içerikler yazılacak.
@@ -13,24 +17,52 @@ export '../models/page_overlay.dart' show MarkupKind;
 /// döndürülmemiş sayfa uzayında, sol-üst orijinli ve punto cinsindendir.
 @immutable
 class ExportPlan {
-  const ExportPlan({required this.pages, this.fontBytes});
+  const ExportPlan({
+    required this.pages,
+    this.fontBytes,
+    this.baseSourceId,
+    this.formEdits = const [],
+    this.password,
+    this.compression = CompressionLevel.none,
+  });
 
   final List<ExportPage> pages;
 
   /// Metin kutuları için gömülecek Unicode TrueType font (yalnızca metin varsa).
   final Uint8List? fontBytes;
 
+  /// Çıktının üzerine kurulacağı kaynak: yer imleri, form alanları ve belge
+  /// bilgileri bu belgeden korunur. `null` = boş yeni belge.
+  final String? baseSourceId;
+
+  /// [baseSourceId] belgesinin form alanlarına yazılacak değerler.
+  final List<FormFieldEdit> formEdits;
+
+  /// Çıktının açılış şifresi (AES-256). `null` / boş = şifresiz.
+  final String? password;
+
+  final CompressionLevel compression;
+
   bool get hasContent => pages.any((p) => p.ops.isNotEmpty);
 }
 
 @immutable
 class ExportPage {
-  const ExportPage({required this.sourceId, required this.sourceIndex, this.quarterTurns = 0, this.ops = const []});
+  const ExportPage({required this.sourceId, required this.sourceIndex, this.quarterTurns = 0, this.ops = const []})
+    : blankSize = null;
+
+  /// Kaynaktan gelmeyen, verilen boyutta boş sayfa (ör. resimden PDF).
+  const ExportPage.blank(Size this.blankSize, {this.ops = const []}) : sourceId = '', sourceIndex = 0, quarterTurns = 0;
 
   final String sourceId;
   final int sourceIndex;
   final int quarterTurns;
   final List<ExportOp> ops;
+
+  /// Boş sayfanın boyutu (punto). `null` = kaynaktan gelen sayfa.
+  final Size? blankSize;
+
+  bool get isBlank => blankSize != null;
 }
 
 /// Sayfaya yazılacak tek bir içerik.

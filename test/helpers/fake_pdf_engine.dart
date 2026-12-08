@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:pdfree/core/errors/app_failure.dart';
 import 'package:pdfree/core/pdf/export/export_plan.dart';
+import 'package:pdfree/core/pdf/models/form_field.dart';
 import 'package:pdfree/core/pdf/models/source_document.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
 
@@ -73,8 +74,14 @@ class FakePdfEngine implements PdfEngine {
   @override
   Future<void> disposeView(String viewId) async => views.remove(viewId);
 
+  /// Kaynak kimliğine göre döndürülecek form bilgisi (varsayılan: form yok).
+  FormInfo form = FormInfo.empty;
+
   @override
-  Future<String> exportToTemp(ExportPlan plan, {required String nearPath}) async {
+  Future<FormInfo> readForm(String sourceId) async => form;
+
+  @override
+  Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress}) async {
     exportedPlans.add(plan);
     final gate = exportGate;
     if (gate != null) await gate.future;

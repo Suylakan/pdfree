@@ -8,17 +8,24 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../errors/app_failure.dart';
 import '../../files/safe_file_writer.dart';
 import '../export/export_plan.dart';
+import '../models/form_field.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
-import 'overlay_writer_task.dart';
+import 'form_read_task.dart';
+import 'native_export_task.dart';
+import 'native_util.dart';
 
 /// [PdfEngine]'in pdfrx (PDFium) uygulaması.
 ///
 /// PDFium çağrıları pdfrx'in kendi arka plan isolate'inde çalışır; bu yüzden
 /// büyük belgelerde bile arayüz donmaz.
 class PdfrxPdfEngine implements PdfEngine {
+  PdfrxPdfEngine({PdfPostProcessor? postProcessor}) : _postProcess = postProcessor ?? copyPostProcessor;
+
   final Map<String, PdfDocument> _documents = {};
+  final Map<String, _SourceFile> _files = {};
   final Map<String, _ViewState> _views = {};
+  final PdfPostProcessor _postProcess;
   int _nextId = 0;
 
   @override
@@ -26,6 +33,7 @@ class PdfrxPdfEngine implements PdfEngine {
     final fileName = p.basename(path);
     var attempt = 0;
     var cancelled = false;
+    String? given;
 
     final PdfDocument document;
     try {
@@ -37,6 +45,7 @@ class PdfrxPdfEngine implements PdfEngine {
           attempt++;
           final password = await promptPassword(PasswordRequest(fileName: fileName, attempt: attempt));
           if (password == null) cancelled = true;
+          given = password;
           return password;
         },
         // Büyük belgelerde yalnızca ilk sayfa hemen yüklenir, gerisi arka planda.
@@ -48,19 +57,23 @@ class PdfrxPdfEngine implements PdfEngine {
     }
 
     // Boyut, belge kaydedilmeden ÖNCE okunur: hata olursa tutamaç sızmasın.
-    final int fileSize;
+    final FileStat stat;
     try {
-      fileSize = await File(path).length();
+      stat = await File(path).stat();
+      if (stat.type == FileSystemEntityType.notFound) throw FileSystemException('Dosya yok', path);
     } catch (_) {
       await document.dispose();
       rethrow;
     }
+    final fileSize = stat.size;
 
     // Kalan sayfaların ölçülerini arka planda yükle (güvenli, tekrar çağrılabilir).
     unawaited(document.loadPagesProgressively());
 
     final id = 'src-${_nextId++}';
     _documents[id] = document;
+    // Kaydederken dosya diskten bağımsız olarak yeniden açılır; şifre yalnızca bellekte.
+    _files[id] = _SourceFile(path, document.isEncrypted ? given : null, stat.size, stat.modified);
 
     return SourceDocument(
       id: id,
@@ -80,6 +93,7 @@ class PdfrxPdfEngine implements PdfEngine {
 
   @override
   Future<void> close(String sourceId) async {
+    _files.remove(sourceId);
     final document = _documents.remove(sourceId);
     await document?.dispose();
   }
@@ -92,6 +106,7 @@ class PdfrxPdfEngine implements PdfEngine {
     }
     final documents = _documents.values.toList();
     _documents.clear();
+    _files.clear();
     for (final d in documents) {
       await d.dispose();
     }
@@ -133,8 +148,6 @@ class PdfrxPdfEngine implements PdfEngine {
     await view?.document.dispose();
   }
 
-  PdfPage _pageFor(PageSpec spec) => _rotated(_sourcePage(spec), spec.quarterTurns);
-
   /// Kaynak belgedeki GÜNCEL sayfa nesnesi.
   PdfPage _sourcePage(PageSpec spec) {
     final document = _documents[spec.sourceId];
@@ -145,56 +158,154 @@ class PdfrxPdfEngine implements PdfEngine {
   static PdfPage _rotated(PdfPage page, int quarterTurns) =>
       quarterTurns == 0 ? page : page.rotatedBy(PdfPageRotation.values[quarterTurns & 3]);
 
-  // ------------------------------------------------------------------ Dışa aktarma
+  // ------------------------------------------------------------------ Form alanları
 
   @override
-  Future<String> exportToTemp(ExportPlan plan, {required String nearPath}) async {
-    // Döndürme bilgisi doğru okunsun diye ilgili kaynakların tüm sayfaları yüklenmiş olmalı.
-    for (final id in plan.pages.map((p) => p.sourceId).toSet()) {
-      final doc = _documents[id];
-      if (doc == null) throw StateError('Kaynak belge kapalı: $id');
-      await doc.loadPagesProgressively();
+  Future<FormInfo> readForm(String sourceId) async {
+    final file = _files[sourceId];
+    if (file == null) return FormInfo.empty;
+    final widgets = await _runner.computeCooperativeTask(createFormReadTask, NativeSource(file.path, file.password));
+    return FormInfo(widgets);
+  }
+
+  // ------------------------------------------------------------------ Dışa aktarma
+
+  static PdfrxCooperativeTaskRunner get _runner {
+    final runner = PdfrxEntryFunctions.instance;
+    if (runner is! PdfrxCooperativeTaskRunner) {
+      throw UnsupportedError('Bu platformda PDF yazma desteklenmiyor.');
     }
+    return runner as PdfrxCooperativeTaskRunner;
+  }
 
-    final out = await PdfDocument.createNew(sourceName: 'pdfree-export-${_nextId++}');
+  @override
+  Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress}) async {
+    // Ara dosyalar yalnızca bu kullanıcıya açık özel bir klasörde (şifresi çözülmüş içerik).
+    final work = await Directory.systemTemp.createTemp('pdfree-work-');
     try {
-      // 1) Sayfaları kaynaklardan kayıpsız içe aktar (PDFium FPDF_ImportPages).
-      out.pages = [
-        for (final page in plan.pages)
-          _pageFor((sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns)),
-      ];
-      await out.assemble();
+      final sources = await _nativeSources(plan, work);
+      final raw = p.join(work.path, 'raw.pdf');
+      await _runNative(plan, sources, raw, baseId: plan.baseSourceId);
+      onProgress?.call(0.3);
 
-      // 2) İşaretleme / metin / resim / imzaları PDFium worker'ında yaz.
-      if (plan.hasContent) {
-        final runner = PdfrxEntryFunctions.instance;
-        if (runner is! PdfrxCooperativeTaskRunner) {
-          throw UnsupportedError('Bu platformda içerik yazma desteklenmiyor.');
+      final temp = await SafeFileWriter.reserveTemp(nearPath: nearPath);
+      try {
+        try {
+          await _postProcess(
+            raw,
+            temp,
+            password: plan.password,
+            compression: plan.compression,
+            onProgress: onProgress == null ? null : (v) => onProgress(0.3 + v * 0.65),
+          );
+          await _validate(temp, plan.pages.length, plan.password);
+        } catch (_) {
+          // Son işlem başarısız: şifre istenmişse şifresiz dosya ÜRETİLMEZ.
+          if (plan.password?.isNotEmpty ?? false) rethrow;
+          // Yedek yol: katalog olmadan, yalnızca gereken sayfalarla yeni belge
+          // (silinen sayfaların artığı kalmaz; yer imleri / formlar kaybolur).
+          await _runNative(plan, sources, temp, baseId: null);
+          await _validate(temp, plan.pages.length, null);
         }
-        final message = OverlayWriteMessage(
-          pages: [
-            for (var i = 0; i < plan.pages.length; i++)
-              if (plan.pages[i].ops.isNotEmpty) (i, plan.pages[i].ops),
-          ],
-          fontBytes: plan.fontBytes,
-        );
-        await (runner as PdfrxCooperativeTaskRunner).computeCooperativeTask(
-          createOverlayWriteTask,
-          message,
-          document: out,
-        );
+      } catch (_) {
+        await SafeFileWriter.discard(temp);
+        rethrow;
       }
-
-      // 3) Geçici dosyaya parça parça yaz (bellek sınırlı).
-      return await SafeFileWriter.writeTemp(
-        nearPath: nearPath,
-        write: (sink) => out.saveTo((buffer, position) async {
-          await sink.writeFrom(buffer);
-          return buffer.length;
-        }),
-      );
+      onProgress?.call(1);
+      return temp;
     } finally {
-      await out.dispose();
+      await _deleteQuietly(work);
+    }
+  }
+
+  /// Plan için gereken kaynak dosyaları. Disktekinden emin olunamayan kaynak (silinmiş,
+  /// taşınmış ya da açıldıktan sonra değişmiş) bellekteki kopyasından [work] klasörüne yazılır.
+  Future<Map<String, NativeSource>> _nativeSources(ExportPlan plan, Directory work) async {
+    final ids = <String>{
+      if (plan.baseSourceId != null) plan.baseSourceId!,
+      for (final page in plan.pages)
+        if (!page.isBlank) page.sourceId,
+    };
+    final result = <String, NativeSource>{};
+    for (final id in ids) {
+      final file = _files[id];
+      final doc = _documents[id];
+      if (file == null || doc == null) throw StateError('Kaynak belge kapalı: $id');
+      if (await file.isUnchanged()) {
+        result[id] = NativeSource(file.path, file.password);
+      } else {
+        final copy = p.join(work.path, 'src-${result.length}.pdf');
+        await File(copy).writeAsBytes(await doc.encodePdf(removeSecurity: true), flush: true);
+        result[id] = NativeSource(copy, null);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _runNative(ExportPlan plan, Map<String, NativeSource> sources, String outPath, {String? baseId}) async {
+    final job = NativeExportJob(
+      sources: sources,
+      baseId: baseId,
+      outPath: outPath,
+      formEdits: baseId == null ? const [] : plan.formEdits,
+      fontBytes: plan.fontBytes,
+      pages: [
+        for (final page in plan.pages)
+          page.isBlank
+              ? NativeExportPage(blankWidth: page.blankSize!.width, blankHeight: page.blankSize!.height)
+              : NativeExportPage(sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns),
+      ],
+      ops: [
+        for (var i = 0; i < plan.pages.length; i++)
+          if (plan.pages[i].ops.isNotEmpty) (i, plan.pages[i].ops),
+      ],
+    );
+    final error = await _runner.computeCooperativeTask(createNativeExportTask, job);
+    if (error != null) throw PdfException(error);
+  }
+
+  /// Üretilen dosya PDFium ile açılıp sayfa sayısı doğrulanır (bozuk dosya asla kaydedilmez).
+  Future<void> _validate(String path, int expectedPages, String? password) async {
+    final hasPassword = password != null && password.isNotEmpty;
+    final doc = await PdfDocument.openFile(
+      path,
+      passwordProvider: hasPassword ? () => password : null,
+      firstAttemptByEmptyPassword: !hasPassword,
+    );
+    try {
+      if (doc.pages.length != expectedPages) {
+        throw PdfException('Doğrulama: ${doc.pages.length} sayfa, beklenen $expectedPages');
+      }
+    } finally {
+      await doc.dispose();
+    }
+  }
+
+  static Future<void> _deleteQuietly(Directory dir) async {
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } on FileSystemException {
+      // Silinemezse sorun değil; klasör yalnızca bu kullanıcıya açık.
+    }
+  }
+}
+
+/// Açılan kaynağın diskteki hâli (kaydederken bağımsız olarak yeniden açmak için).
+class _SourceFile {
+  _SourceFile(this.path, this.password, this.size, this.modified);
+
+  final String path;
+  final String? password;
+  final int size;
+  final DateTime modified;
+
+  /// Dosya hâlâ açıldığı andaki gibi mi?
+  Future<bool> isUnchanged() async {
+    try {
+      final stat = await File(path).stat();
+      return stat.type == FileSystemEntityType.file && stat.size == size && stat.modified == modified;
+    } on FileSystemException {
+      return false;
     }
   }
 }

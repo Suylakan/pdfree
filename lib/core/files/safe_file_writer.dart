@@ -34,6 +34,11 @@ abstract final class SafeFileWriter {
     }
   }
 
+  /// Hedefin yanında (yazılamıyorsa özel geçici klasörde) BOŞ bir geçici dosya
+  /// oluşturur ve yolunu döndürür. İçeriği başka bir işlem (ör. arka plan isolate'i)
+  /// yazar; sonra [commit] ya da [discard] çağrılmalıdır.
+  static Future<String> reserveTemp({required String nearPath}) async => (await _createTempFile(nearPath)).path;
+
   /// Geçici dosyayı [destination] yerine taşır (varsa üzerine yazar).
   ///
   /// [destination] sembolik bağlantıysa bağlantının kendisi değil, gösterdiği

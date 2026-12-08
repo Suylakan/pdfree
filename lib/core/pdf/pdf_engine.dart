@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'export/export_plan.dart';
+import 'models/form_field.dart';
 import 'models/source_document.dart';
 
 /// Şifre sorusu: kaçıncı deneme olduğu bilgisiyle birlikte.
@@ -41,8 +44,36 @@ abstract interface class PdfEngine {
 
   Future<void> disposeView(String viewId);
 
+  /// Kaynağın form alanlarını okur (form yoksa boş).
+  Future<FormInfo> readForm(String sourceId);
+
   /// [plan]'a göre yeni bir PDF üretir ve [nearPath] ile AYNI klasörde geçici bir
   /// dosyaya yazar; geçici dosyanın yolunu döndürür. Asıl hedefe taşıma işini
   /// çağıran yapar (orijinalin üzerine yazmadan önce dosya tutamaçları kapatılmalı).
-  Future<String> exportToTemp(ExportPlan plan, {required String nearPath});
+  ///
+  /// [onProgress] 0..1 arası ilerleme bildirir (sıkıştırma gibi uzun işlerde).
+  Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress});
+}
+
+/// PDFium'un ham çıktısını son hâline getiren işlem: artıkları temizleme,
+/// sıkıştırma ve şifreleme. [input] okunur, [output] yazılır.
+typedef PdfPostProcessor =
+    Future<void> Function(
+      String input,
+      String output, {
+      String? password,
+      CompressionLevel compression,
+      void Function(double progress)? onProgress,
+    });
+
+/// Hiçbir şey yapmayan son işlem (yalnızca kopyalar). Şifre istenirse hata verir.
+Future<void> copyPostProcessor(
+  String input,
+  String output, {
+  String? password,
+  CompressionLevel compression = CompressionLevel.none,
+  void Function(double progress)? onProgress,
+}) async {
+  if (password != null && password.isNotEmpty) throw UnsupportedError('Şifreleme desteklenmiyor');
+  await File(input).copy(output);
 }

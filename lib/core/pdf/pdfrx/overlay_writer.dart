@@ -5,53 +5,32 @@ import 'dart:ui';
 
 import 'package:ffi/ffi.dart';
 import 'package:pdfium_flutter/pdfium_flutter.dart';
-import 'package:pdfrx/pdfrx.dart' show BackgroundWorkerTask;
 
 import '../export/export_plan.dart';
 
-/// PDFium arka plan isolate'ine gönderilen iş: hangi sayfaya hangi içerikler yazılacak.
-class OverlayWriteMessage {
-  const OverlayWriteMessage({required this.pages, this.fontBytes});
+/// İşaretleme / metin / resim / imza içeriklerini bir PDFium belgesinin sayfalarına yazar.
+///
+/// YALNIZCA PDFium worker isolate'inde (bir `BackgroundWorkerTask` adımı içinde)
+/// kullanılır; belge tutamacı ödünç alınır, kapatılmaz.
+class OverlayWriter {
+  OverlayWriter(this._docAddress, this.fontBytes);
 
-  /// (0 tabanlı sayfa sırası, içerikler)
-  final List<(int, List<ExportOp>)> pages;
-  final Uint8List? fontBytes;
-}
-
-/// pdfrx'in `computeCooperativeTask` fabrikası (isolate'e gönderilebilmesi için üst düzey fonksiyon).
-BackgroundWorkerTask<bool> createOverlayWriteTask(OverlayWriteMessage message, int? documentHandle) =>
-    OverlayWriterTask(message, documentHandle!);
-
-/// İçerikleri PDF'e yazan görev. PDFium worker isolate'inde, her adımda bir sayfa
-/// işler ve arada ekrandaki çizimlere sıra verir (arayüz donmaz).
-class OverlayWriterTask extends BackgroundWorkerTask<bool> {
-  OverlayWriterTask(this.message, int documentHandle) : _docAddress = documentHandle;
-
-  final OverlayWriteMessage message;
   final int _docAddress;
-  int _next = 0;
+  final Uint8List? fontBytes;
   FPDF_FONT? _font;
 
   PDFium get _p => pdfiumBindings;
   FPDF_DOCUMENT get _doc => FPDF_DOCUMENT.fromAddress(_docAddress);
 
-  @override
-  bool get result => true;
-
-  @override
-  bool run() {
-    if (_next >= message.pages.length) return true;
-    final (pageIndex, ops) = message.pages[_next++];
-    _writePage(pageIndex, ops);
-    return _next >= message.pages.length;
-  }
-
-  @override
+  /// Yüklenen fontu bırakır (belge kapanmadan önce çağrılmalı).
   void dispose() {
     final font = _font;
     if (font != null && font != ffi.nullptr) _p.FPDFFont_Close(font);
     _font = null;
   }
+
+  /// [pageIndex] (0 tabanlı) sayfasına [ops] içeriklerini yazar.
+  void writePage(int pageIndex, List<ExportOp> ops) => _writePage(pageIndex, ops);
 
   void _writePage(int pageIndex, List<ExportOp> ops) {
     final page = _p.FPDF_LoadPage(_doc, pageIndex);
@@ -225,7 +204,7 @@ class OverlayWriterTask extends BackgroundWorkerTask<bool> {
 
   FPDF_FONT? _loadFont() {
     if (_font != null) return _font;
-    final bytes = message.fontBytes;
+    final bytes = fontBytes;
     if (bytes != null) {
       final data = calloc<ffi.Uint8>(bytes.length);
       data.asTypedList(bytes.length).setAll(0, bytes);
