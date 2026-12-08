@@ -23,6 +23,8 @@ import 'save_flow.dart';
 import 'viewer/pdf_canvas.dart';
 import 'viewer/viewer_state.dart';
 import 'widgets/document_info_panel.dart';
+import 'tool_actions.dart';
+import 'widgets/more_actions_menu.dart';
 import 'widgets/page_indicator.dart';
 import 'widgets/password_dialog.dart';
 import 'widgets/pdf_drop_target.dart';
@@ -181,6 +183,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _saveAs() {
     if (!_busy) saveDocumentAs(ref, context);
+  }
+
+  void _compress() {
+    if (!_busy) compressDocumentAction(ref, context);
+  }
+
+  void _exportImages() {
+    if (!_busy) exportImagesAction(ref, context, currentPage: _viewer.currentPage.value ?? 1);
   }
 
   /// Kaydetme belgeyi kaybettiyse (ör. kaydedildi ama yeniden açılamadı) ana ekrana dön.
@@ -402,16 +412,23 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               onExtract: (ids) => extractPages(ref, context, ids),
               onDone: () => _setMode(_Mode.view),
             )
-          : Stack(
+          : Column(
               key: const ValueKey('view'),
               children: [
-                Positioned.fill(child: PdfCanvas(document: viewDoc, viewId: session.viewId, viewer: _viewer)),
-                if (wide)
-                  Positioned(
-                    right: 16,
-                    bottom: 16,
-                    child: _ZoomPill(viewer: _viewer, pageCount: session.pageCount),
+                FormFieldsBanner(sourceId: session.primarySourceId),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: PdfCanvas(document: viewDoc, viewId: session.viewId, viewer: _viewer)),
+                      if (wide)
+                        Positioned(
+                          right: 16,
+                          bottom: 16,
+                          child: _ZoomPill(viewer: _viewer, pageCount: session.pageCount),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
     );
@@ -455,6 +472,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 onInsertImage: () => _insertImage(session, viewDoc),
                 onInsertSignature: () => _insertSignature(session, viewDoc),
               ),
+              moreActions: MoreActionsMenu(onCompress: _compress, onExportImages: _exportImages),
             ),
             if (docState.busy != null) const LinearProgressIndicator(minHeight: 2) else const Divider(height: 1),
             Expanded(
@@ -512,17 +530,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
             icon: const Icon(Icons.save_outlined),
             onPressed: docState.busy == null ? _save : null,
           ),
-          PopupMenuButton<String>(
-            onSelected: (value) => switch (value) {
-              'info' => showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                useSafeArea: true,
-                builder: (_) => DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
-              ),
-              _ => null,
-            },
-            itemBuilder: (context) => [PopupMenuItem(value: 'info', child: Text(l10n.viewerDocumentInfo))],
+          MoreActionsMenu(
+            onCompress: _compress,
+            onExportImages: _exportImages,
+            onShowInfo: () => showModalBottomSheet<void>(
+              context: context,
+              showDragHandle: true,
+              useSafeArea: true,
+              builder: (_) => DocumentInfoPanel(source: session.primary, pageCount: session.pageCount),
+            ),
           ),
         ],
         bottom: docState.busy != null
@@ -627,6 +643,13 @@ class _Title extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (session.isProtected) ...[
+          Tooltip(
+            message: AppLocalizations.of(context).securityProtectedBadge,
+            child: Icon(Icons.lock, size: 16, color: scheme.primary),
+          ),
+          const SizedBox(width: 6),
+        ],
         Flexible(child: Text(session.primary.fileName, overflow: TextOverflow.ellipsis)),
         if (dirty) ...[
           const SizedBox(width: 6),
@@ -730,6 +753,7 @@ class _DesktopToolbar extends StatelessWidget {
     required this.onSave,
     required this.onSaveAs,
     required this.tools,
+    required this.moreActions,
   });
 
   final EditSession session;
@@ -748,6 +772,7 @@ class _DesktopToolbar extends StatelessWidget {
   final VoidCallback? onSave;
   final VoidCallback? onSaveAs;
   final Widget tools;
+  final Widget moreActions;
 
   @override
   Widget build(BuildContext context) {
@@ -839,6 +864,7 @@ class _DesktopToolbar extends StatelessWidget {
                   ],
                 ),
               ),
+              moreActions,
               IconButton(
                 tooltip: l10n.viewerDocumentInfo,
                 isSelected: panelVisible,

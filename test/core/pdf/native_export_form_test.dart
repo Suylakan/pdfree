@@ -1,0 +1,193 @@
+import 'dart:io';
+import 'dart:ui' show Size;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:pdfree/core/files/safe_file_writer.dart';
+import 'package:pdfree/core/pdf/export/export_plan.dart';
+import 'package:pdfree/core/pdf/models/form_field.dart';
+import 'package:pdfree/core/pdf/pdf_engine.dart';
+import 'package:pdfree/core/pdf/pdfrx/pdfrx_pdf_engine.dart';
+import 'package:pdfrx/pdfrx.dart';
+
+/// Form okuma / doldurma ve kataloğu koruyan dışa aktarmanın GERÇEK PDFium testi.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory dir;
+  late PdfrxPdfEngine engine;
+
+  setUpAll(() async {
+    dir = Directory.systemTemp.createTempSync('pdfree_form_');
+    Pdfrx.cacheDirectoryPath = dir.path;
+    await pdfrxFlutterInitialize();
+  });
+  tearDownAll(() => dir.deleteSync(recursive: true));
+  setUp(() => engine = PdfrxPdfEngine());
+  tearDown(() => engine.closeAll());
+
+  Future<String?> noPassword(PasswordRequest _) async => null;
+
+  /// Her sayfada yer imi, metin alanı ve onay kutusu olan form.
+  Future<String> writeForm(String name, {int pages = 3}) async {
+    final doc = pw.Document();
+    for (var i = 1; i <= pages; i++) {
+      doc.addPage(
+        pw.Page(
+          build: (context) => pw.Column(
+            children: [
+              pw.Outline(name: 'b$i', title: 'Bölüm $i', child: pw.Text('Page $i')),
+              pw.SizedBox(height: 20),
+              pw.TextField(name: 'ad$i', width: 200, height: 24, value: 'eski$i'),
+              pw.SizedBox(height: 20),
+              pw.Checkbox(name: 'onay$i', value: false),
+            ],
+          ),
+        ),
+      );
+    }
+    final file = File('${dir.path}/$name');
+    await file.writeAsBytes(await doc.save());
+    return file.path;
+  }
+
+  Future<String> export(ExportPlan plan, String name) async {
+    final out = '${dir.path}/$name';
+    await SafeFileWriter.commit(await engine.exportToTemp(plan, nearPath: out), out);
+    return out;
+  }
+
+  test('form alanları okunur: ad, tür, değer, konum', () async {
+    final src = await engine.open(await writeForm('okuma.pdf'), promptPassword: noPassword);
+    final info = await engine.readForm(src.id);
+
+    final text = info.byName('ad2').single;
+    expect(text.kind, FormFieldKind.text);
+    expect(text.value, 'eski2');
+    expect(text.pageIndex, 1);
+    expect(text.isFillable, isTrue);
+    // Sayfa uzayı: sol-üst orijinli, sayfanın içinde
+    expect(text.rect.width, closeTo(200, 1));
+    expect(text.rect.top, greaterThan(0));
+    expect(text.rect.bottom, lessThan(842));
+
+    final box = info.byName('onay1').single;
+    expect(box.kind, FormFieldKind.checkbox);
+    expect(box.checked, isFalse);
+    expect(box.exportValue, isNotEmpty);
+    expect(info.originalValue('onay1'), kFormOff);
+  });
+
+  test('formu olmayan belge boş form bilgisi döndürür', () async {
+    final doc = pw.Document()..addPage(pw.Page(build: (_) => pw.Text('x')));
+    final path = '${dir.path}/formsuz.pdf';
+    await File(path).writeAsBytes(await doc.save());
+    final src = await engine.open(path, promptPassword: noPassword);
+    expect((await engine.readForm(src.id)).widgets, isEmpty);
+  });
+
+  test('form değerleri kaydedilir, yer imleri korunur, sayfalar yeniden düzenlenir', () async {
+    final src = await engine.open(await writeForm('doldur.pdf'), promptPassword: noPassword);
+    final info = await engine.readForm(src.id);
+    final checkValue = info.byName('onay3').single.exportValue;
+
+    final edits = formEditsFor(info, {
+      'ad1': 'Yeni değer ğüşİı',
+      'ad3': 'Üçüncü',
+      'onay3': checkValue,
+      'ad2': 'eski2', // değişmedi → düzenleme üretilmez
+    });
+    expect(edits, hasLength(3));
+
+    // Sayfa 2 silinir, 3 başa alınıp döndürülür.
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        formEdits: edits,
+        pages: [
+          ExportPage(sourceId: src.id, sourceIndex: 2, quarterTurns: 1),
+          ExportPage(sourceId: src.id, sourceIndex: 0),
+        ],
+      ),
+      'doldurulmus.pdf',
+    );
+
+    final result = await engine.open(out, promptPassword: noPassword);
+    expect(result.pageCount, 2);
+    final saved = await engine.readForm(result.id);
+    expect(saved.byName('ad1').single.value, 'Yeni değer ğüşİı');
+    expect(saved.byName('ad3').single.value, 'Üçüncü');
+    expect(saved.byName('onay3').single.checked, isTrue);
+    expect(saved.byName('onay1').single.checked, isFalse);
+    // Alanlar yeni sayfa sırasında: sayfa 3'ün alanları artık ilk sayfada.
+    expect(saved.byName('ad3').single.pageIndex, 0);
+    expect(saved.byName('ad1').single.pageIndex, 1);
+
+    final doc = engine.documentOf(result.id)!;
+    await doc.loadPagesProgressively();
+    expect(doc.pages[0].rotation, PdfPageRotation.clockwise90);
+    expect((await doc.pages[0].loadStructuredText(ensureLoaded: true)).fullText, contains('3'));
+    // Katalog korundu: yer imleri hâlâ var.
+    final outline = await doc.loadOutline();
+    expect(outline, isNotEmpty);
+  });
+
+  test('başka dosyadan sayfa eklenir, boş sayfa oluşturulur', () async {
+    final a = await engine.open(await writeForm('a.pdf', pages: 2), promptPassword: noPassword);
+    final b = await engine.open(await writeForm('b.pdf', pages: 2), promptPassword: noPassword);
+    final out = await export(
+      ExportPlan(
+        baseSourceId: a.id,
+        pages: [
+          ExportPage(sourceId: b.id, sourceIndex: 1),
+          const ExportPage.blank(Size(300, 400)),
+          ExportPage(sourceId: a.id, sourceIndex: 0),
+        ],
+      ),
+      'karisik.pdf',
+    );
+    final result = await engine.open(out, promptPassword: noPassword);
+    expect(result.pageCount, 3);
+    final doc = engine.documentOf(result.id)!;
+    await doc.loadPagesProgressively();
+    expect(doc.pages[1].width, closeTo(300, 0.5));
+    expect(doc.pages[1].height, closeTo(400, 0.5));
+    expect((await doc.pages[0].loadStructuredText(ensureLoaded: true)).fullText, contains('2'));
+    expect((await doc.pages[2].loadStructuredText(ensureLoaded: true)).fullText, contains('1'));
+  });
+
+  test('kaynak dosya açıldıktan sonra değiştiyse bellekteki kopyadan kaydedilir', () async {
+    final path = await writeForm('degisen.pdf', pages: 2);
+    final src = await engine.open(path, promptPassword: noPassword);
+    // Dosya başka bir uygulama tarafından değiştirilmiş gibi: içeriği tek sayfaya iner.
+    final other = pw.Document()..addPage(pw.Page(build: (_) => pw.Text('baska')));
+    // Windows'ta açık dosyanın üzerine yazılamayabilir; o durumda test anlamsız, atla.
+    try {
+      await File(path).writeAsBytes(await other.save());
+    } on FileSystemException {
+      return;
+    }
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        pages: [ExportPage(sourceId: src.id, sourceIndex: 1)],
+      ),
+      'bellekten.pdf',
+    );
+    final result = await engine.open(out, promptPassword: noPassword);
+    expect(result.pageCount, 1);
+    final doc = engine.documentOf(result.id)!;
+    expect((await doc.pages[0].loadStructuredText(ensureLoaded: true)).fullText, contains('2'));
+  });
+
+  test('şifre istenip son işlem şifreleyemezse şifresiz dosya üretilmez', () async {
+    final src = await engine.open(await writeForm('sifre.pdf', pages: 1), promptPassword: noPassword);
+    await expectLater(
+      engine.exportToTemp(
+        ExportPlan(baseSourceId: src.id, pages: [ExportPage(sourceId: src.id, sourceIndex: 0)], password: 'gizli123'),
+        nearPath: '${dir.path}/sifreli.pdf',
+      ),
+      throwsA(anything),
+    );
+  });
+}
