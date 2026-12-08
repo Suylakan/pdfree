@@ -184,11 +184,29 @@ class PdfrxPdfEngine implements PdfEngine {
     final work = await Directory.systemTemp.createTemp('pdfree-work-');
     try {
       final sources = await _nativeSources(plan, work);
-      final raw = p.join(work.path, 'raw.pdf');
-      await _runNative(plan, sources, raw, baseId: plan.baseSourceId);
-      onProgress?.call(0.3);
-
       final temp = await SafeFileWriter.reserveTemp(nearPath: nearPath);
+
+      // Son işlem gerekmiyorsa PDFium çıktısı doğrudan kullanılır (daha hızlı, daha az risk).
+      if (!_needsPostProcess(plan)) {
+        try {
+          await _runNative(plan, sources, temp, baseId: plan.baseSourceId);
+          await _validate(temp, plan.pages.length, null);
+        } catch (_) {
+          await SafeFileWriter.discard(temp);
+          rethrow;
+        }
+        onProgress?.call(1);
+        return temp;
+      }
+
+      final raw = p.join(work.path, 'raw.pdf');
+      try {
+        await _runNative(plan, sources, raw, baseId: plan.baseSourceId);
+      } catch (_) {
+        await SafeFileWriter.discard(temp);
+        rethrow;
+      }
+      onProgress?.call(0.3);
       try {
         try {
           await _postProcess(
@@ -216,6 +234,26 @@ class PdfrxPdfEngine implements PdfEngine {
     } finally {
       await _deleteQuietly(work);
     }
+  }
+
+  /// PDFium çıktısının temizlenmesi gerekiyor mu?
+  ///
+  /// - Ana belgeden sayfa çıkarıldıysa: PDFium silinen sayfanın içeriğini dosyada
+  ///   bırakır (gizlilik); temizlenmeli.
+  /// - Form değiştiyse: alanların ESKİ görünümleri (eski değerler) sahipsiz nesne olarak kalır.
+  /// - Şifre ya da sıkıştırma istendiyse.
+  bool _needsPostProcess(ExportPlan plan) {
+    if (plan.password?.isNotEmpty ?? false) return true;
+    if (plan.compression != CompressionLevel.none) return true;
+    if (plan.formEdits.isNotEmpty) return true;
+    final base = plan.baseSourceId;
+    if (base == null) return false;
+    final total = _documents[base]?.pages.length ?? 0;
+    final used = {
+      for (final page in plan.pages)
+        if (!page.isBlank && page.sourceId == base) page.sourceIndex,
+    };
+    return used.length < total;
   }
 
   /// Plan için gereken kaynak dosyaları. Disktekinden emin olunamayan kaynak (silinmiş,
