@@ -39,6 +39,14 @@ dependencies:
   # Küçük kalıcı veriler (ayarlar, son dosyalar)
   shared_preferences: ^2.5.6
 
+  # Aşama 2: tarama / resimden PDF / sayfayı resim olarak dışa aktarma (saf Dart, MIT)
+  image: ^4.5.4
+  archive: ^4.0.7
+  # Kamera ile belge tarama (Android/iOS sistem kamerası; ağ izni eklemez)
+  image_picker: ^1.2.1
+  # PDF şifreleme (AES-256) için saf Dart kriptografi (MIT)
+  pointycastle: ^4.0.0
+
   intl: any
   path: any
 
@@ -50,7 +58,6 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   # Testlerde örnek PDF / resim üretmek için (yalnızca geliştirme)
   pdf: ^3.13.1
-  image: any
 
 flutter:
   uses-material-design: true
