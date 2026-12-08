@@ -11,6 +11,7 @@ import '../export/export_plan.dart';
 import '../models/form_field.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
+import '../postprocess/rewriter_post_processor.dart';
 import 'form_read_task.dart';
 import 'native_export_task.dart';
 import 'native_util.dart';
@@ -20,7 +21,7 @@ import 'native_util.dart';
 /// PDFium çağrıları pdfrx'in kendi arka plan isolate'inde çalışır; bu yüzden
 /// büyük belgelerde bile arayüz donmaz.
 class PdfrxPdfEngine implements PdfEngine {
-  PdfrxPdfEngine({PdfPostProcessor? postProcessor}) : _postProcess = postProcessor ?? copyPostProcessor;
+  PdfrxPdfEngine({PdfPostProcessor? postProcessor}) : _postProcess = postProcessor ?? rewriterPostProcessor;
 
   final Map<String, PdfDocument> _documents = {};
   final Map<String, _SourceFile> _files = {};

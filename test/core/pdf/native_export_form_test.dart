@@ -181,13 +181,104 @@ void main() {
   });
 
   test('şifre istenip son işlem şifreleyemezse şifresiz dosya üretilmez', () async {
-    final src = await engine.open(await writeForm('sifre.pdf', pages: 1), promptPassword: noPassword);
+    // Şifreleyemeyen (yalnızca kopyalayan) son işlemle çalışan motor.
+    final failing = PdfrxPdfEngine(postProcessor: copyPostProcessor);
+    addTearDown(failing.closeAll);
+    final src = await failing.open(await writeForm('sifre.pdf', pages: 1), promptPassword: noPassword);
     await expectLater(
-      engine.exportToTemp(
+      failing.exportToTemp(
         ExportPlan(baseSourceId: src.id, pages: [ExportPage(sourceId: src.id, sourceIndex: 0)], password: 'gizli123'),
         nearPath: '${dir.path}/sifreli.pdf',
       ),
       throwsA(anything),
     );
+    final leftovers = dir.listSync().where((e) => e.path.endsWith('.tmp'));
+    expect(leftovers, isEmpty, reason: 'yarım kalan geçici dosya silinmeli');
   });
+
+  test('AES-256: şifreyle kaydedilir; şifresiz açılmaz, doğru şifreyle form ve yer imleri sağlam', () async {
+    final src = await engine.open(await writeForm('koru.pdf', pages: 2), promptPassword: noPassword);
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        pages: [ExportPage(sourceId: src.id, sourceIndex: 0), ExportPage(sourceId: src.id, sourceIndex: 1)],
+        password: 'Gizli şifre 42',
+      ),
+      'korunan.pdf',
+    );
+    await expectLater(PdfDocument.openFile(out), throwsA(isA<PdfPasswordException>()));
+    final asked = <int>[];
+    final result = await engine.open(
+      out,
+      promptPassword: (r) async {
+        asked.add(r.attempt);
+        return r.attempt == 1 ? 'yanlış' : 'Gizli şifre 42';
+      },
+    );
+    expect(asked, [1, 2], reason: 'yanlış şifreden sonra yeniden sorulur');
+    expect(result.isEncrypted, isTrue);
+    expect(result.pageCount, 2);
+    final info = await engine.readForm(result.id);
+    expect(info.byName('ad2').single.value, 'eski2', reason: 'form alanları şifreli dosyada da okunur');
+    expect(await engine.documentOf(result.id)!.loadOutline(), isNotEmpty);
+  });
+
+  test('gizlilik: silinen sayfanın metni ve eski form değeri kaydedilen dosyada hiç kalmaz', () async {
+    // Sıkıştırmasız fixture: işaretler ham baytlarda aranabilir.
+    final doc = pw.Document(compress: false);
+    for (final marker in ['KALANSAYFA', 'GIZLISAYFA']) {
+      doc.addPage(
+        pw.Page(
+          build: (_) => pw.Column(
+            children: [
+              pw.Text(marker),
+              pw.TextField(name: 'f$marker', width: 200, height: 24, value: 'ESKI$marker'),
+            ],
+          ),
+        ),
+      );
+    }
+    final path = '${dir.path}/gizli.pdf';
+    await File(path).writeAsBytes(await doc.save());
+    expect(String.fromCharCodes(File(path).readAsBytesSync()), contains('GIZLISAYFA'));
+
+    final src = await engine.open(path, promptPassword: noPassword);
+    final info = await engine.readForm(src.id);
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        pages: [ExportPage(sourceId: src.id, sourceIndex: 0)],
+        formEdits: formEditsFor(info, {'fKALANSAYFA': 'YENIDEGER'}),
+      ),
+      'temiz.pdf',
+    );
+    // Tüm akışlar açılarak aranır (Flate ile sıkıştırılmış olabilirler).
+    final text = _allStreamsText(File(out).readAsBytesSync());
+    expect(text, contains('YENIDEGER'));
+    expect(text, isNot(contains('GIZLISAYFA')), reason: 'silinen sayfanın içeriği');
+    expect(text, isNot(contains('ESKIGIZLISAYFA')), reason: 'silinen sayfanın form değeri');
+    expect(text, isNot(contains('ESKIKALANSAYFA')), reason: 'değiştirilen alanın eski görünümü');
+    final result = await engine.open(out, promptPassword: noPassword);
+    expect(result.pageCount, 1);
+  });
+}
+
+/// Dosyanın ham baytları + açılabilen tüm Flate akışlarının içeriği (Latin-1 metin olarak).
+String _allStreamsText(List<int> bytes) {
+  final raw = String.fromCharCodes(bytes);
+  final buffer = StringBuffer(raw);
+  final start = RegExp(r'stream\r?\n');
+  for (final match in start.allMatches(raw)) {
+    final end = raw.indexOf('endstream', match.end);
+    if (end < 0) continue;
+    try {
+      buffer.write(String.fromCharCodes(zlib.decode(bytes.sublist(match.end, end).toList())));
+    } catch (_) {
+      // Flate değil ya da sonda satır sonu var: kırpıp bir kez daha dene.
+      try {
+        buffer.write(String.fromCharCodes(zlib.decode(bytes.sublist(match.end, end - 2).toList())));
+      } catch (_) {}
+    }
+  }
+  return buffer.toString();
 }

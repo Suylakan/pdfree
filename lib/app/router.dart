@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/document/application/document_controller.dart';
+import '../features/convert/presentation/images_to_pdf_screen.dart';
 import '../features/document/presentation/editor_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 
@@ -27,6 +28,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: AppRoutes.home, builder: (context, state) => const HomeScreen()),
       GoRoute(path: AppRoutes.editor, builder: (context, state) => const EditorScreen()),
+      GoRoute(path: AppRoutes.convert, builder: (context, state) => const ImagesToPdfScreen()),
+      GoRoute(path: AppRoutes.scan, builder: (context, state) => const ImagesToPdfScreen(startWithCamera: true)),
     ],
     // Açık belge yokken düzenleyiciye gidilemez.
     redirect: (context, state) {
