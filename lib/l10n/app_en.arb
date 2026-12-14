@@ -189,5 +189,7 @@
   "scanAutoDetect": "Detect edges",
   "scanNotDetected": "Couldn't find the page edges; drag the corners.",
   "scanNoCamera": "Couldn't open the camera",
-  "securityTooLong": "Password is too long (at most 127 bytes)"
+  "securityTooLong": "Password is too long (at most 127 bytes)",
+  "fileTooLargeToSave": "The file is too large to save on this device at once ({size}). Choose fewer pages or a lower resolution.",
+  "compressResultSize": "Compressed document: {size}"
 }

@@ -626,4 +626,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get securityTooLong => 'Password is too long (at most 127 bytes)';
+
+  @override
+  String fileTooLargeToSave(String size) {
+    return 'The file is too large to save on this device at once ($size). Choose fewer pages or a lower resolution.';
+  }
+
+  @override
+  String compressResultSize(String size) {
+    return 'Compressed document: $size';
+  }
 }

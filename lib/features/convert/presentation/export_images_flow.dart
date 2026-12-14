@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/files/safe_file_writer.dart';
 import '../../../core/layout/adaptive_panel.dart';
+import '../../../core/utils/format.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../document/application/document_controller.dart';
 import '../../document/presentation/save_flow.dart';
@@ -146,6 +147,7 @@ Future<void> _export(
         if (!zipped) return files.single;
         final zip = p.join(work.path, '$base-sayfalar.zip');
         await zipFiles(files, zip);
+        if (cancelled.value) throw const PageImageExportCancelled();
         return zip;
       },
     );
@@ -163,6 +165,8 @@ Future<void> _export(
       delivered = true;
     }
     if (context.mounted) showMessage(context, l10n.exportImagesDone(total));
+  } on FileTooLargeToSaveException catch (error) {
+    if (context.mounted) showMessage(context, l10n.fileTooLargeToSave(formatBytes(error.size)));
   } on PageImageExportCancelled {
     // Kullanıcı vazgeçti: yazılanlar aşağıda silinir.
   } catch (error) {

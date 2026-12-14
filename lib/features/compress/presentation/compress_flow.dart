@@ -60,14 +60,17 @@ Future<void> _compress(DocumentController controller, BuildContext context, Comp
     });
     final outcome = CompressionOutcome(before: session.primary.fileSize, after: await File(compressed).length());
     if (!context.mounted) return;
+    // Karşılaştırma yalnızca belge dosyadakiyle aynıysa anlamlı: birleştirilmiş, sayfa
+    // silinmiş ya da içerik eklenmiş belgede çıktı farklı bir belgedir.
+    final comparable = session.isUnmodified;
 
-    if (!outcome.isWorthwhile) {
+    if (comparable && !outcome.isWorthwhile) {
       await showDialog<void>(context: context, builder: (_) => const _NoGainDialog());
       return;
     }
     final save = await showDialog<bool>(
       context: context,
-      builder: (_) => _ResultDialog(outcome: outcome, unprotectedCopy: _losesEncryption(session)),
+      builder: (_) => _ResultDialog(outcome: outcome, comparable: comparable, unprotectedCopy: _losesEncryption(session)),
     );
     if (save != true || !context.mounted) return;
     final uri = await saveFileWithPicker(path: compressed, fileName: fileName);
@@ -145,9 +148,12 @@ class _CompressOptionsPanelState extends State<_CompressOptionsPanel> {
 
 /// Sonuç: "2,4 MB → 1,1 MB (%54 küçüldü)" ve "Sıkıştırılmış kopyayı kaydet".
 class _ResultDialog extends StatelessWidget {
-  const _ResultDialog({required this.outcome, required this.unprotectedCopy});
+  const _ResultDialog({required this.outcome, required this.comparable, required this.unprotectedCopy});
 
   final CompressionOutcome outcome;
+
+  /// Önce / sonra boyutları karşılaştırılabilir mi? (Belge düzenlenmediyse.)
+  final bool comparable;
 
   /// Kaynak şifreliydi ama kopya şifresiz olacak: uyarı gösterilir.
   final bool unprotectedCopy;
@@ -165,11 +171,13 @@ class _ResultDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            l10n.compressResult(
-              formatBytes(outcome.before, locale: locale),
-              formatBytes(outcome.after, locale: locale),
-              outcome.savedPercent,
-            ),
+            comparable
+                ? l10n.compressResult(
+                    formatBytes(outcome.before, locale: locale),
+                    formatBytes(outcome.after, locale: locale),
+                    outcome.savedPercent,
+                  )
+                : l10n.compressResultSize(formatBytes(outcome.after, locale: locale)),
             style: theme.textTheme.titleMedium,
           ),
           if (unprotectedCopy) ...[

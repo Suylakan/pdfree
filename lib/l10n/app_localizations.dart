@@ -1234,6 +1234,18 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)'**
   String get securityTooLong;
+
+  /// No description provided for @fileTooLargeToSave.
+  ///
+  /// In tr, this message translates to:
+  /// **'Dosya bu cihazda tek seferde kaydedilemeyecek kadar büyük ({size}). Daha az sayfa ya da daha düşük çözünürlük seçin.'**
+  String fileTooLargeToSave(String size);
+
+  /// No description provided for @compressResultSize.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sıkıştırılmış belge: {size}'**
+  String compressResultSize(String size);
 }
 
 class _AppLocalizationsDelegate

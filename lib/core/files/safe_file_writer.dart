@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
+import '../utils/file_names.dart';
+
 /// Dosyaları yarım kalma riskine karşı güvenli yazar.
 ///
 /// 1. İçerik önce hedefle AYNI klasörde geçici bir dosyaya yazılır.
@@ -70,7 +72,9 @@ abstract final class SafeFileWriter {
   static Future<File> _createTempFile(String nearPath) async {
     // Bağlantının değil gerçek dosyanın klasörü: taşıma aynı diskte (atomik) kalsın.
     final near = await _resolveLink(nearPath);
-    final name = '.${p.basenameWithoutExtension(near)}.pdfree-${DateTime.now().microsecondsSinceEpoch}.tmp';
+    // Ad kısa tutulur: uzun belge adlarında da 255 bayt sınırı aşılmaz.
+    final base = truncateUtf8(p.basenameWithoutExtension(near), 40);
+    final name = '.$base.pdfree-${DateTime.now().microsecondsSinceEpoch}.tmp';
     final sameDir = File(p.join(p.dirname(near), name));
     try {
       return await sameDir.create(exclusive: true);

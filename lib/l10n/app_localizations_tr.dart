@@ -628,4 +628,14 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get securityTooLong =>
       'Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)';
+
+  @override
+  String fileTooLargeToSave(String size) {
+    return 'Dosya bu cihazda tek seferde kaydedilemeyecek kadar büyük ($size). Daha az sayfa ya da daha düşük çözünürlük seçin.';
+  }
+
+  @override
+  String compressResultSize(String size) {
+    return 'Sıkıştırılmış belge: $size';
+  }
 }

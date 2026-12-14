@@ -295,5 +295,21 @@
   "scanAutoDetect": "Kenarları bul",
   "scanNotDetected": "Belge kenarları bulunamadı; köşeleri sürükleyin.",
   "scanNoCamera": "Kamera açılamadı",
-  "securityTooLong": "Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)"
+  "securityTooLong": "Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)",
+  "fileTooLargeToSave": "Dosya bu cihazda tek seferde kaydedilemeyecek kadar büyük ({size}). Daha az sayfa ya da daha düşük çözünürlük seçin.",
+  "@fileTooLargeToSave": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "compressResultSize": "Sıkıştırılmış belge: {size}",
+  "@compressResultSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  }
 }

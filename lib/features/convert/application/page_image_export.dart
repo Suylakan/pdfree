@@ -266,7 +266,9 @@ Future<List<String>> renderPdfPagesToImages({
             width: size.width,
             height: size.height,
             format: format,
-            dpi: dpi,
+            // Piksel sınırına takılıp küçültülen sayfada etiket GERÇEK çözünürlüğü söyler
+            // (yazdırınca sayfa gerçek boyutunda çıksın).
+            dpi: math.max(1, (size.width * 72 / page.width).round()),
             outputPath: target,
             jpegQuality: jpegQuality,
           ),
@@ -275,6 +277,7 @@ Future<List<String>> renderPdfPagesToImages({
     }
     while (pending.isNotEmpty) {
       await settleOldest();
+      if (shouldStop?.call() ?? false) throw const PageImageExportCancelled();
     }
     return written;
   } finally {

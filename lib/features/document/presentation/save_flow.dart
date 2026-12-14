@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/errors/app_failure.dart';
+import '../../../core/utils/format.dart';
 import '../../../l10n/app_localizations.dart';
 import '../application/document_controller.dart';
 import '../domain/edit_session.dart';
@@ -170,6 +171,9 @@ Future<(Uri, EditSession)?> _exportAndSave(
       );
       final uri = await saveFileWithPicker(path: temp, fileName: fileName);
       return uri == null ? null : (uri, exported);
+    } on FileTooLargeToSaveException catch (error) {
+      if (context.mounted) showMessage(context, l10n.fileTooLargeToSave(formatBytes(error.size)));
+      return null;
     } catch (error) {
       if (context.mounted) _report(context, SaveFailedFailure(error, fileLocked: error is FileSystemException));
       return null;
@@ -187,6 +191,7 @@ Future<Uri?> saveFileWithPicker({
   String mimeType = 'application/pdf',
 }) async {
   final file = File(path);
+  final size = await file.length();
   if (FilePicker.supportsSaveFileFromStream) {
     return FilePicker.saveFileFromStream(
       fileName: fileName,
@@ -196,6 +201,9 @@ Future<Uri?> saveFileWithPicker({
       linuxOptions: _linuxOptions,
     );
   }
+  // Bu platformda (iOS) veri tek parça belleğe alınıp kanala kopyalanır: çok büyük
+  // dosya uygulamayı çökertir ve kaydedilmemiş düzenlemeler kaybolurdu.
+  if (size > kMaxInMemorySaveBytes) throw FileTooLargeToSaveException(size);
   return FilePicker.saveFile(
     fileName: fileName,
     bytes: await file.readAsBytes(),
@@ -203,6 +211,19 @@ Future<Uri?> saveFileWithPicker({
     windowsOptions: _windowsOptions,
     linuxOptions: _linuxOptions,
   );
+}
+
+/// Akışla yazılamayan platformlarda sistem penceresine verilebilecek en büyük dosya.
+const kMaxInMemorySaveBytes = 300 * 1024 * 1024;
+
+/// Dosya bu platformda tek seferde kaydedilemeyecek kadar büyük.
+class FileTooLargeToSaveException implements Exception {
+  const FileTooLargeToSaveException(this.size);
+
+  final int size;
+
+  @override
+  String toString() => 'FileTooLargeToSaveException($size)';
 }
 
 /// Kısa bilgi mesajı (alt çubuk).
