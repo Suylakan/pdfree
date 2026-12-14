@@ -80,4 +80,33 @@ void main() {
     final catalog = pdf.doc.resolveDict(pdf.doc.trailer['Root'])!;
     expect(pdf.doc.resolveDict(catalog['AcroForm'])!.containsKey('XFA'), isTrue);
   });
+
+  test('yapı ağacı: silinen sayfanın öğesi (ve /Alt metni) atılır, karışık öğe yanlış sayfaya bağlanmaz', () {
+    final pdf = rewrite({
+      1: '<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 30 0 R /MarkInfo << /Marked true >> >>',
+      2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /StructParents 0 >>',
+      4: '<< /Length 0 >>\nstream\n\nendstream',
+      20: '<< /Type /Page /MediaBox [0 0 612 792] /StructParents 1 >>',
+      30: '<< /Type /StructTreeRoot /K 31 0 R /ParentTree 40 0 R /IDTree 41 0 R >>',
+      31: '<< /S /Document /P 30 0 R /Pg 3 0 R /K [32 0 R 33 0 R 34 0 R] >>',
+      32: '<< /S /P /P 31 0 R /K 0 >>',
+      33: '<< /S /Figure /P 31 0 R /Pg 20 0 R /K 0 /Alt (GIZLIALT) /ID (fig1) >>',
+      34: '<< /S /Sect /P 31 0 R /Pg 20 0 R /K [1 << /Type /MCR /Pg 3 0 R /MCID 1 >>] >>',
+      40: '<< /Nums [0 [32 0 R 34 0 R] 1 [33 0 R]] >>',
+      41: '<< /Names [(fig1) 33 0 R (p1) 32 0 R] >>',
+    });
+    expect(rawOut(), isNot(contains('GIZLIALT')));
+    expect(pdf.doc.getObject(33), isNull);
+    final document = pdf.doc.getObject(31)! as PdfDict;
+    expect((document['K']! as List).map((r) => (r as PdfRef).num), [32, 34]);
+    final sect = pdf.doc.getObject(34)! as PdfDict;
+    final sectKids = sect['K']! as List;
+    expect(sectKids, hasLength(1), reason: 'ölü sayfadaki çıplak MCID atıldı');
+    expect((sectKids.single as PdfDict).nameOf('Type'), 'MCR');
+    final parentTree = pdf.doc.getObject(40)! as PdfDict;
+    expect((parentTree['Nums']! as List).length, 2, reason: 'silinen sayfanın girdisi çıktı');
+    final idTree = pdf.doc.getObject(41)! as PdfDict;
+    expect((idTree['Names']! as List).map((e) => e is PdfString ? e.latin1 : (e as PdfRef).num), ['p1', 32]);
+  });
 }

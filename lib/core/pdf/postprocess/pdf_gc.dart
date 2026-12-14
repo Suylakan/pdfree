@@ -12,6 +12,9 @@ enum RefState {
   /// Canlı sayfada olmayan açıklama / tüm widget'ları ölü form alanı → dizilerden çıkarılır.
   deadAnnot,
   deadField,
+
+  /// İçeriği yalnızca ölü sayfalarda olan yapı ağacı öğesi → dizilerden çıkarılır.
+  deadStruct,
 }
 
 /// Yazarken bir başvuruya ne yapılacağı.
@@ -40,6 +43,9 @@ class PdfGarbageCollector {
   final Set<int> liveAnnots = {};
   final Set<int> deadFields = {};
 
+  /// İçeriği yalnızca silinen sayfalarda olan yapı (etiket) öğeleri.
+  final Set<int> deadStruct = {};
+
   /// Yazılacak (ulaşılabilir ve canlı) nesneler.
   final Set<int> reachable = {};
 
@@ -64,6 +70,7 @@ class PdfGarbageCollector {
     _collectAnnots();
     _collectDeadFields(catalog);
     _dropHybridXfa(catalog);
+    _pruneStructTree(catalog);
     _pruneOutlines(catalog);
 
     final info = doc.trailer['Info'];
@@ -90,6 +97,7 @@ class PdfGarbageCollector {
     if (dict.nameOf('Type') == 'Page' && !livePages.contains(num)) return RefState.deadPage;
     if (isAnnotation(dict) && !liveAnnots.contains(num)) return RefState.deadAnnot;
     if (deadFields.contains(num)) return RefState.deadField;
+    if (deadStruct.contains(num)) return RefState.deadStruct;
     return RefState.live;
   }
 
@@ -100,7 +108,7 @@ class PdfGarbageCollector {
   RefAction actionFor(PdfRef ref) {
     if (reachable.contains(ref.num)) return RefAction.keep;
     return switch (stateOf(ref.num)) {
-      RefState.deadAnnot || RefState.deadField => RefAction.remove,
+      RefState.deadAnnot || RefState.deadField || RefState.deadStruct => RefAction.remove,
       _ => RefAction.nullify,
     };
   }
@@ -228,6 +236,183 @@ class PdfGarbageCollector {
     if (fields is! List || fields.isEmpty) return;
     acro.remove('XFA');
     catalog.remove('NeedsRendering');
+  }
+
+  // ------------------------------------------------------------------ Yapı ağacı (etiketler)
+
+  /// Etiketli PDF'te silinen sayfaların yapı öğelerini budar.
+  ///
+  /// İçeriği (MCID'leri, işaretli içerik başvuruları, nesne başvuruları) yalnızca ölü
+  /// sayfalarda olan öğe /Alt, /ActualText gibi metinleriyle birlikte atılır. Canlı bir
+  /// öğenin ölü sayfadaki içerik başvuruları da çıkarılır; yoksa /Pg kaldırılınca bu
+  /// MCID'ler atanın sayfasına (yanlış içeriğe) bağlanırdı. /IDTree ve /ParentTree
+  /// çiftleri hizalı kalacak şekilde temizlenir.
+  void _pruneStructTree(PdfDict catalog) {
+    final root = doc.resolveDict(catalog['StructTreeRoot']);
+    if (root == null) return;
+    final visiting = <int>{};
+
+    bool pageDead(Object? pg) {
+      if (pg is! PdfRef) return false;
+      final state = stateOf(pg.num);
+      return state == RefState.deadPage || state == RefState.missing;
+    }
+
+    /// [kid] canlı mı? [pg]: geçerli (kendi ya da atadan gelen) sayfa.
+    late bool Function(Object? kid, Object? pg, int depth) keep;
+
+    /// Öğenin /K listesini süzer; içerik kalmadıysa `false`.
+    bool processElement(PdfDict elem, Object? inheritedPg, int depth) {
+      final pg = elem['Pg'] ?? inheritedPg;
+      final k = elem['K'];
+      if (k == null) return true; // içeriksiz öğe: dokunulmaz
+      final resolved = doc.resolve(k);
+      final kids = resolved is List ? resolved : [k];
+      if (kids.isEmpty) return true;
+      final kept = [
+        for (final kid in kids)
+          if (keep(kid, pg, depth + 1)) kid,
+      ];
+      if (kept.isEmpty) return false;
+      if (kept.length != kids.length) elem['K'] = kept.length == 1 && resolved is! List ? kept.single! : kept;
+      return true;
+    }
+
+    keep = (Object? kid, Object? pg, int depth) {
+      if (depth > 256) return true;
+      if (kid is int) return !pageDead(pg); // MCID, geçerli sayfada
+      if (kid is PdfRef) {
+        if (stateOf(kid.num) == RefState.missing) return false;
+        final dict = doc.resolveDict(kid);
+        if (dict == null) return true;
+        if (!visiting.add(kid.num)) return !deadStruct.contains(kid.num);
+        try {
+          final alive = _structKidAlive(dict, pg, depth, pageDead, processElement);
+          if (!alive && _isStructElem(dict)) deadStruct.add(kid.num);
+          return alive;
+        } finally {
+          visiting.remove(kid.num);
+        }
+      }
+      if (kid is PdfDict) return _structKidAlive(kid, pg, depth, pageDead, processElement);
+      return true;
+    };
+
+    // Kökün /K'sı (sayfa bilgisi yok)
+    final rootK = root['K'];
+    if (rootK != null) {
+      final resolved = doc.resolve(rootK);
+      final kids = resolved is List ? resolved : [rootK];
+      final kept = [
+        for (final kid in kids)
+          if (keep(kid, null, 0)) kid,
+      ];
+      if (kept.length != kids.length) {
+        if (kept.isEmpty) {
+          root.remove('K');
+        } else {
+          root['K'] = kept.length == 1 && resolved is! List ? kept.single! : kept;
+        }
+      }
+    }
+    if (deadStruct.isEmpty) return;
+    _pruneIdTree(root['IDTree']);
+    _pruneParentTree(root['ParentTree']);
+  }
+
+  static bool _isStructElem(PdfDict dict) {
+    final type = dict.nameOf('Type');
+    return (type == null || type == 'StructElem') && dict.containsKey('S');
+  }
+
+  bool _structKidAlive(
+    PdfDict dict,
+    Object? pg,
+    int depth,
+    bool Function(Object?) pageDead,
+    bool Function(PdfDict, Object?, int) processElement,
+  ) {
+    switch (dict.nameOf('Type')) {
+      case 'MCR':
+        return !pageDead(dict['Pg'] ?? pg);
+      case 'OBJR':
+        final obj = dict['Obj'];
+        if (obj is PdfRef) {
+          final state = stateOf(obj.num);
+          if (state != RefState.live) return false;
+        }
+        return !pageDead(dict['Pg'] ?? pg);
+    }
+    if (_isStructElem(dict)) return processElement(dict, pg, depth);
+    return true;
+  }
+
+  /// /IDTree ad ağacından ölü öğelerin (anahtar, değer) çiftlerini çıkarır.
+  void _pruneIdTree(Object? node, [int depth = 0, Set<int>? seen]) {
+    final visited = seen ?? <int>{};
+    if (depth > 32 || (node is PdfRef && !visited.add(node.num))) return;
+    final dict = doc.resolveDict(node);
+    if (dict == null) return;
+    final names = doc.resolve(dict['Names']);
+    if (names is List) {
+      final kept = <Object>[];
+      for (var i = 0; i + 1 < names.length; i += 2) {
+        final value = names[i + 1];
+        if (value is PdfRef && deadStruct.contains(value.num)) continue;
+        kept
+          ..add(names[i] as Object)
+          ..add(value as Object);
+      }
+      if (kept.length != names.length) dict['Names'] = kept;
+    }
+    final kids = doc.resolve(dict['Kids']);
+    if (kids is List) {
+      for (final kid in kids) {
+        _pruneIdTree(kid, depth + 1, visited);
+      }
+    }
+  }
+
+  /// /ParentTree sayı ağacında: değeri ölü öğe olan çift çıkarılır; MCID dizilerindeki
+  /// ölü öğeler (sıra = MCID olduğundan) `null` yapılır, dizi tamamen ölüyse çift çıkarılır.
+  void _pruneParentTree(Object? node, [int depth = 0, Set<int>? seen]) {
+    final visited = seen ?? <int>{};
+    if (depth > 32 || (node is PdfRef && !visited.add(node.num))) return;
+    final dict = doc.resolveDict(node);
+    if (dict == null) return;
+    bool isDeadElem(Object? v) => v is PdfRef && deadStruct.contains(v.num);
+    final nums = doc.resolve(dict['Nums']);
+    if (nums is List) {
+      final kept = <Object>[];
+      var changed = false;
+      for (var i = 0; i + 1 < nums.length; i += 2) {
+        final key = nums[i];
+        final value = nums[i + 1];
+        if (isDeadElem(value)) {
+          changed = true;
+          continue;
+        }
+        final array = value is PdfRef ? null : doc.resolve(value);
+        if (array is List && array.any(isDeadElem)) {
+          changed = true;
+          if (array.every((e) => e == null || e is PdfNull || isDeadElem(e))) continue;
+          kept
+            ..add(key as Object)
+            ..add([for (final e in array) isDeadElem(e) ? PdfNull.instance : e as Object]);
+          continue;
+        }
+        kept
+          ..add(key as Object)
+          ..add(value as Object);
+      }
+      if (changed) dict['Nums'] = kept;
+    }
+    final kids = doc.resolve(dict['Kids']);
+    if (kids is List) {
+      for (final kid in kids) {
+        _pruneParentTree(kid, depth + 1, visited);
+      }
+    }
   }
 
   // ------------------------------------------------------------------ Anahat (yer imleri)
