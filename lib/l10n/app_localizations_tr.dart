@@ -624,4 +624,8 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get scanNoCamera => 'Kamera açılamadı';
+
+  @override
+  String get securityTooLong =>
+      'Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)';
 }

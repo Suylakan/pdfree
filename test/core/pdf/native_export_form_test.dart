@@ -7,6 +7,7 @@ import 'package:pdfree/core/files/safe_file_writer.dart';
 import 'package:pdfree/core/pdf/export/export_plan.dart';
 import 'package:pdfree/core/pdf/models/form_field.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
+import 'package:pdfree/core/pdf/pdf_password.dart';
 import 'package:pdfree/core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -221,6 +222,21 @@ void main() {
     final info = await engine.readForm(result.id);
     expect(info.byName('ad2').single.value, 'eski2', reason: 'form alanları şifreli dosyada da okunur');
     expect(await engine.documentOf(result.id)!.loadOutline(), isNotEmpty);
+  });
+
+  test('127 bayttan uzun şifre: kayıt takılmaz, normalize edilmiş şifreyle açılır', () async {
+    final src = await engine.open(await writeForm('uzun.pdf', pages: 1), promptPassword: noPassword);
+    final long = 'ş' * 80; // 160 bayt (ör. başka bir uygulamada konmuş şifre)
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        pages: [ExportPage(sourceId: src.id, sourceIndex: 0)],
+        password: normalizePdfPassword(long),
+      ),
+      'uzun_sifreli.pdf',
+    );
+    final reopened = await engine.open(out, promptPassword: (r) async => r.attempt == 1 ? normalizePdfPassword(long) : null);
+    expect(reopened.isEncrypted, isTrue);
   });
 
   test('gizlilik: silinen sayfanın metni ve eski form değeri kaydedilen dosyada hiç kalmaz', () async {

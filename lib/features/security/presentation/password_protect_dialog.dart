@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/pdf/pdf_password.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../document/application/document_controller.dart';
 
@@ -81,7 +82,13 @@ class _ProtectDialogState extends State<_ProtectDialog> {
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
                 ),
-                validator: (value) => (value ?? '').length < kMinPasswordLength ? l10n.securityTooShort : null,
+                validator: (value) {
+                  final text = value ?? '';
+                  if (normalizePdfPassword(text).length < kMinPasswordLength) return l10n.securityTooShort;
+                  // PDF 2.0 şifreleri en fazla 127 bayt (Türkçe harfler 2 bayt sayılır).
+                  if (!fitsPdfPasswordLimit(text)) return l10n.securityTooLong;
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
               TextFormField(

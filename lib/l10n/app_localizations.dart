@@ -1228,6 +1228,12 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Kamera açılamadı'**
   String get scanNoCamera;
+
+  /// No description provided for @securityTooLong.
+  ///
+  /// In tr, this message translates to:
+  /// **'Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)'**
+  String get securityTooLong;
 }
 
 class _AppLocalizationsDelegate

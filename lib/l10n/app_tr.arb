@@ -294,5 +294,6 @@
   "scanFullImage": "Tüm resim",
   "scanAutoDetect": "Kenarları bul",
   "scanNotDetected": "Belge kenarları bulunamadı; köşeleri sürükleyin.",
-  "scanNoCamera": "Kamera açılamadı"
+  "scanNoCamera": "Kamera açılamadı",
+  "securityTooLong": "Şifre çok uzun (en fazla 127 bayt; Türkçe harfler 2 sayılır)"
 }

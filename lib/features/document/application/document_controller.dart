@@ -12,6 +12,7 @@ import '../../../core/files/safe_file_writer.dart';
 import '../../../core/history/undo_history.dart';
 import '../../../core/pdf/export/export_plan.dart';
 import '../../../core/pdf/models/form_field.dart';
+import '../../../core/pdf/pdf_password.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/models/source_document.dart';
 import '../../../core/pdf/pdf_engine.dart';
@@ -204,8 +205,14 @@ class DocumentController extends Notifier<DocumentState> {
   }
 
   /// Hatırlanan şifreyi yalnızca BİR kez verir (yanlışsa sonsuz döngüye girilmez).
-  static PasswordPrompt _rememberedPassword(String? password) =>
-      (request) async => request.attempt == 1 ? password : null;
+  /// PDFree'nin AES-256 ile kaydettiği dosyalar normalize edilmiş şifreyle açılır; ham
+  /// şifre tutmazsa (ör. 127 bayttan uzun) ikinci denemede o verilir.
+  static PasswordPrompt _rememberedPassword(String? password) => (request) async {
+    if (password == null) return null;
+    if (request.attempt == 1) return password;
+    final normalized = normalizePdfPassword(password);
+    return request.attempt == 2 && normalized.isNotEmpty && normalized != password ? normalized : null;
+  };
 
   void _track(SourceDocument source, String? password) {
     _sources[source.id] = source;

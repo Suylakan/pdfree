@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/pdf/export/export_plan.dart';
 import '../../../core/pdf/models/form_field.dart';
+import '../../../core/pdf/pdf_password.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../domain/edit_session.dart';
 import '../domain/page_ref.dart';
@@ -92,7 +93,8 @@ class ExportPlanBuilder {
       // Yer imleri, form alanları ve belge bilgileri ana belgeden korunur.
       baseSourceId: session.primarySourceId,
       formEdits: form == null ? const [] : formEditsFor(form, session.formValues),
-      password: session.password,
+      // PDF 2.0 kuralı: SASLprep temel eşlemeleri + 127 bayt (Acrobat da böyle yapar).
+      password: _outputPassword(session.password),
       compression: compression,
     );
   }
@@ -192,6 +194,15 @@ class ExportPlanBuilder {
     }
     return rgba;
   }
+}
+
+/// Oturum şifresinden çıktı şifresi. Normalize edilince boş kalırsa (yalnızca görünmez
+/// karakterler) ham şifre kesilerek kullanılır; şifre asla sessizce düşmez.
+String? _outputPassword(String? password) {
+  if (password == null || password.isEmpty) return null;
+  final normalized = normalizePdfPassword(password);
+  if (normalized.isNotEmpty) return normalized;
+  return String.fromCharCodes(password.runes.take(kMaxPdfPasswordBytes ~/ 4));
 }
 
 final exportPlanBuilderProvider = Provider<ExportPlanBuilder>((ref) => ExportPlanBuilder());

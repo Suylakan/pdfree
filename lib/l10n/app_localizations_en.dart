@@ -623,4 +623,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get scanNoCamera => 'Couldn\'t open the camera';
+
+  @override
+  String get securityTooLong => 'Password is too long (at most 127 bytes)';
 }

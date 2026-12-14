@@ -306,9 +306,18 @@ class PdfrxPdfEngine implements PdfEngine {
   /// Üretilen dosya PDFium ile açılıp sayfa sayısı doğrulanır (bozuk dosya asla kaydedilmez).
   Future<void> _validate(String path, int expectedPages, String? password) async {
     final hasPassword = password != null && password.isNotEmpty;
+    // pdfrx, sağlayıcı null dönene kadar tekrar sorar: şifre YALNIZCA bir kez verilir,
+    // yanlışsa (ör. şifreleyiciyle uyuşmazlık) sonsuz döngü yerine hata alınır.
+    var asked = false;
     final doc = await PdfDocument.openFile(
       path,
-      passwordProvider: hasPassword ? () => password : null,
+      passwordProvider: hasPassword
+          ? () {
+              if (asked) return null;
+              asked = true;
+              return password;
+            }
+          : null,
       firstAttemptByEmptyPassword: !hasPassword,
     );
     try {
