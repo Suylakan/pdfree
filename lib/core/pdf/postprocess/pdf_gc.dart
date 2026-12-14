@@ -63,6 +63,7 @@ class PdfGarbageCollector {
     _collectPages(catalog);
     _collectAnnots();
     _collectDeadFields(catalog);
+    _dropHybridXfa(catalog);
     _pruneOutlines(catalog);
 
     final info = doc.trailer['Info'];
@@ -150,35 +151,83 @@ class PdfGarbageCollector {
     final acro = doc.resolveDict(catalog['AcroForm']);
     final fields = doc.resolve(acro?['Fields']);
     if (fields is! List) return;
-    final visited = <int>{};
+    // Her düğümün sonucu bir kez hesaplanır: aynı widget /Fields'ta hem doğrudan hem
+    // ebeveyninin altında listelenmiş olsa da ikinci ziyarette "canlı" sanılmaz.
+    final memo = <int, bool>{};
+    final visiting = <int>{};
 
-    bool isDead(Object? node, int depth) {
+    bool isDead(Object? node, int depth, String? inheritedType) {
       if (node is! PdfRef) return false;
-      if (depth > 64 || !visited.add(node.num)) return deadFields.contains(node.num);
-      final obj = doc.getObject(node.num);
-      if (obj == null) return true; // eksik nesne
-      final dict = obj is PdfDict ? obj : (obj is PdfStream ? obj.dict : null);
-      if (dict == null) return false;
-      final annotation = isAnnotation(dict);
-      if (annotation && !liveAnnots.contains(node.num)) return true; // ölü widget
-      final kids = doc.resolve(dict['Kids']);
-      if (kids is List && kids.isNotEmpty) {
-        var allDead = true;
-        for (final kid in kids) {
-          // Kısa devre yok: alt düğümlerin hepsi işaretlensin.
-          if (!isDead(kid, depth + 1)) allDead = false;
+      final known = memo[node.num];
+      if (known != null) return known;
+      // Döngü ya da aşırı derinlik: güvenli taraf (canlı).
+      if (depth > 64 || !visiting.add(node.num)) return false;
+      try {
+        final obj = doc.getObject(node.num);
+        final bool result;
+        if (obj == null) {
+          result = true; // eksik nesne
+        } else {
+          final dict = obj is PdfDict ? obj : (obj is PdfStream ? obj.dict : null);
+          if (dict == null) {
+            result = false;
+          } else {
+            final annotation = isAnnotation(dict);
+            if (annotation && !liveAnnots.contains(node.num)) {
+              result = true; // ölü widget
+            } else {
+              final type = dict.nameOf('FT') ?? inheritedType;
+              final kids = doc.resolve(dict['Kids']);
+              var allDead = false;
+              if (kids is List && kids.isNotEmpty) {
+                final dead = [for (final kid in kids) isDead(kid, depth + 1, type)];
+                allDead = dead.every((d) => d);
+                if (!allDead) _alignButtonOptions(dict, kids, dead, type);
+              }
+              result = allDead && !annotation;
+              if (result) deadFields.add(node.num);
+            }
+          }
         }
-        if (allDead && !annotation) {
-          deadFields.add(node.num);
-          return true;
-        }
+        memo[node.num] = result;
+        return result;
+      } finally {
+        visiting.remove(node.num);
       }
-      return false;
     }
 
     for (final f in fields) {
-      isDead(f, 0);
+      isDead(f, 0, null);
     }
+  }
+
+  /// Düğme alanının (/FT /Btn) /Opt dizisi çocuklarla sıra sıra eşleşir: ölü çocuklar
+  /// çıkarılırken /Opt'taki karşılıkları da çıkarılır (yoksa kalan widget'ların dışa aktarım
+  /// değerleri kayar). /Kids ve /Opt burada birlikte yeniden yazılır.
+  void _alignButtonOptions(PdfDict dict, List<Object?> kids, List<bool> dead, String? type) {
+    if (!dead.contains(true)) return;
+    final opt = doc.resolve(dict['Opt']);
+    if (type != 'Btn' || opt is! List || opt.length != kids.length) return;
+    dict['Kids'] = [
+      for (var i = 0; i < kids.length; i++)
+        if (!dead[i]) kids[i],
+    ];
+    dict['Opt'] = [
+      for (var i = 0; i < opt.length; i++)
+        if (!dead[i]) opt[i],
+    ];
+  }
+
+  /// Karma (AcroForm + XFA) formda XFA kaldırılır: uygulama yalnızca AcroForm'u düzenler;
+  /// XFA'daki eski değerler ve silinen sayfaların alanları dosyada kalmasın, Acrobat da
+  /// eski değerleri göstermesin. Saf XFA (alan listesi boş) olduğu gibi bırakılır.
+  void _dropHybridXfa(PdfDict catalog) {
+    final acro = doc.resolveDict(catalog['AcroForm']);
+    if (acro == null || !acro.containsKey('XFA')) return;
+    final fields = doc.resolve(acro['Fields']);
+    if (fields is! List || fields.isEmpty) return;
+    acro.remove('XFA');
+    catalog.remove('NeedsRendering');
   }
 
   // ------------------------------------------------------------------ Anahat (yer imleri)
