@@ -78,13 +78,13 @@ void main() {
 
     // Atılanlar: içerik/sayfa (7, 8), ölü açıklama/widget/alanlar, budanan yer imleri, uzunluk nesnesi, sahipsiz xref.
     final kept = pdf.numbers.toSet();
-    for (final n in [5, 7, 8, 11, 22, 23, 27, 31, 32, 33, 34, 38, 70]) {
+    for (final n in [5, 7, 8, 11, 22, 23, 27, 31, 32, 33, 34, 38, 51, 70]) {
       expect(kept, isNot(contains(n)), reason: 'nesne $n atılmalı');
     }
-    for (final n in [1, 2, 3, 4, 9, 10, 20, 21, 24, 25, 26, 30, 36, 37, 40, 41, 50, 51, 60, 61]) {
+    for (final n in [1, 2, 3, 4, 9, 10, 20, 21, 24, 25, 26, 30, 36, 37, 40, 41, 50, 60, 61]) {
       expect(kept, contains(n), reason: 'nesne $n korunmalı');
     }
-    expect(result.objectsDropped, 13);
+    expect(result.objectsDropped, 14);
     expect(result.imagesRecompressed, 0);
     expect(result.outputBytes, File(outPath).lengthSync());
     expect(result.inputBytes, File(inPath).lengthSync());
@@ -122,12 +122,8 @@ void main() {
     expect(names.length, 4);
     expect(names[1], [PdfNull.instance, const PdfName('XYZ'), 0, 0, 0]);
 
-    // Yapı ağacı: ölü sayfa/açıklama anahtarları silinir.
-    final elem = pdf[51]! as PdfDict;
-    expect(elem.containsKey('Pg'), isFalse);
-    final objr = (elem['K']! as List).first as PdfDict;
-    expect(objr.containsKey('Obj'), isFalse);
-    expect(objr.containsKey('Pg'), isFalse);
+    // Yapı ağacı: içeriği yalnızca silinen sayfada olan öğe (51) atılır; kök boş kalır.
+    expect((pdf[50]! as PdfDict).containsKey('K'), isFalse);
 
     // Kayıpsız sıkıştırma: filtresiz içerik Flate olur, XMP olduğu gibi kalır.
     final content = pdf[4]! as PdfStream;
@@ -252,7 +248,7 @@ void main() {
       outputPath: '${dir.path}/async.pdf',
       onProgress: values.add,
     );
-    expect(result.objectsDropped, 13);
+    expect(result.objectsDropped, 14);
     expect(values, isNotEmpty);
     expect(values.last, 1);
 
