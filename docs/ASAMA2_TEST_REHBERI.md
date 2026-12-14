@@ -26,8 +26,11 @@ bunlar kaydedince kayboluyordu.
   sırası, silme, döndürme, işaretlemeler, form değerleri) PDFium'un arka plan iş parçacığında
   uygulanır. Arayüz donmaz.
 - **Silinen sayfalar dosyadan gerçekten çıkar.** PDFium sayfayı listeden kaldırır ama içeriğini
-  dosyada bırakır; PDFree'nin kendi temizleyicisi bu artıkları (metin, resim, eski form
-  değerleri) siler. Paylaştığınız dosyada sildiğiniz sayfa geri getirilemez.
+  dosyada bırakır; PDFree'nin kendi temizleyicisi bu artıkları siler: metin, resimler,
+  yalnızca o sayfada kullanılan fontlar (tüm sayfaların ortak kaynak sözlüğü kullandığı
+  FPDF/TCPDF tarzı dosyalarda da), yer imleri, form alanları, erişilebilirlik etiketleri
+  (/Alt metinleri) ve eski form değerleri. Paylaştığınız dosyada sildiğiniz sayfa geri getirilemez.
+  Emin olunamayan durumda (çözülemeyen içerik) temizleyici dokunmaz: dosya asla bozulmaz.
 - Her kayıt, yazıldıktan sonra yeniden açılıp sayfa sayısı doğrulanır; bozuk dosya asla
   orijinalin yerine geçmez.
 - Dosya açıldıktan sonra başka bir uygulama tarafından değiştirildiyse, ekrandaki sürüm esas
@@ -121,10 +124,10 @@ klasöre kaydedin → resimleri açıp işaretlemelerin göründüğünü kontro
 
 ## Doğrulama
 
-- `flutter test`: 244 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
+- `flutter test`: 269 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
   silinen sayfa/eski form değeri artığı kalmaması, sıkıştırma, resimden PDF, tarama işleme).
-- `integration_test/app_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu +
-  formu arayüzden doldurup kaydetme.
+- `integration_test/app_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu,
+  formu arayüzden doldurup kaydetme ve resimlerden PDF oluşturma.
 - Android release APK derleniyor; birleştirilmiş manifestte **INTERNET izni yok**.
 
 ## Bilinen sınırlar
@@ -134,6 +137,11 @@ klasöre kaydedin → resimleri açıp işaretlemelerin göründüğünü kontro
 - Kenar bulma tek eşikli bir yöntemdir: kâğıt arka plandan koyuysa ya da çok güçlü gölge
   varsa köşeler elle ayarlanır.
 - Şifre korumasında izin kısıtlamaları (yazdırma / kopyalama yasağı) henüz yok; sahip
-  şifresi açılış şifresiyle aynıdır.
+  şifresi açılış şifresiyle aynıdır. Şifre en fazla 127 bayttır (PDF 2.0 sınırı; Türkçe
+  harfler 2 bayt sayılır); görünmez karakterler ve özel boşluklar Acrobat'taki gibi
+  normalleştirilir (Unicode uyumluluk ayrıştırması — NFKC — yapılmaz).
+- iOS'ta sistem kaydetme penceresi dosyayı belleğe alır: 300 MB üstü çıktılar (ör. 300 dpi'de
+  yüzlerce sayfanın resmi) kaydedilmez, daha az sayfa / düşük çözünürlük önerilir.
+- Yarıda kalan işlerin geçici klasörleri bir sonraki açılışta (2 saatten eskiyse) silinir.
 - Formlarda JavaScript hesaplamaları ve XFA formları desteklenmez.
 
