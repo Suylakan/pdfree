@@ -1,5 +1,6 @@
 import 'pdf_document.dart';
 import 'pdf_objects.dart';
+import 'pdf_resource_prune.dart';
 
 /// Bir başvurunun hedefinin durumu.
 enum RefState {
@@ -76,7 +77,21 @@ class PdfGarbageCollector {
     final info = doc.trailer['Info'];
     if (info is PdfRef && stateOf(info.num) == RefState.live && doc.resolve(info) is PdfDict) infoRef = info;
     _markReachable([rootRef, ?infoRef]);
+
+    // Ortak / miras kaynak sözlüklerinde yalnızca silinen sayfaların kullandığı adlar
+    // budanır; ardından ulaşılabilirlik yeniden hesaplanır (artık başvurulmayan resim,
+    // font ve formlar düşer).
+    final pruner = ResourcePruner(this);
+    if (pruner.run()) {
+      reachable.clear();
+      maskImages.clear();
+      _markReachable([rootRef, ?infoRef]);
+    }
+    resourceNamesRemoved = pruner.removedNames;
   }
+
+  /// Kaynak sözlüklerinden budanan (kullanılmayan) ad sayısı.
+  int resourceNamesRemoved = 0;
 
   // ------------------------------------------------------------------ Durum
 
