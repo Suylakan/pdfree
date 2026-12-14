@@ -66,8 +66,12 @@ class PdfImageRecompressor {
       th = math.max(1, (h * f).round());
     }
     final downscale = tw != w || th != h;
-    // Yüksek seviyede (ve maskelerde) Flate/ham resim JPEG olmaz: yalnızca büyükse küçültülür.
-    if (plan.source != _Source.dct && !downscale && (!settings.flateToJpeg || isMask)) return false;
+    // JPEG'e yalnızca düz RGB / düz gri resim çevrilebilir: maske (/SMask) JPEG olursa RGB
+    // olur ve geçersizleşir; kalibre gri (ICCBased N=1, CalGray) DeviceRGB'ye düşerse tonları kayar.
+    final mayJpeg = !isMask && (plan.components == 3 || plan.plainGray);
+    if (!mayJpeg && !downscale) return false;
+    // Yüksek seviyede Flate/ham resim JPEG olmaz: yalnızca büyükse küçültülür.
+    if (plan.source != _Source.dct && !downscale && !settings.flateToJpeg) return false;
 
     final encoded = doc.readRaw(stream);
     img.Image? image;
@@ -87,7 +91,9 @@ class PdfImageRecompressor {
         // EXIF yönü PDF'te yok sayılır; çözücü uygulamasın diye EXIF atılır.
         image = img.decodeJpg(_stripExif(encoded), maxPixels: maxPixels, scale: scale);
       case _Source.flate:
-        var pixels = inflateBytes(encoded);
+        // Beklenen boyut belli: fazlası açılmaz (zip bombasına karşı).
+        final rowBytes = w * plan.components + (plan.predictor >= 10 ? 1 : 0);
+        var pixels = inflateBytesLimited(encoded, maxOutput: rowBytes * h + 4096);
         if (plan.predictor >= 10) {
           pixels = undoPredictor(pixels, predictor: plan.predictor, colors: plan.components, columns: w);
         }
@@ -110,7 +116,7 @@ class PdfImageRecompressor {
       );
     }
 
-    final toJpeg = plan.source == _Source.dct || (settings.flateToJpeg && !isMask && _looksLikePhoto(image, plan.components));
+    final toJpeg = mayJpeg && (plan.source == _Source.dct || (settings.flateToJpeg && _looksLikePhoto(image, plan.components)));
     Uint8List out;
     if (toJpeg) {
       // JpegEncoder her zaman 3 bileşen yazar: gri resim RGB'ye çevrilir.
@@ -147,11 +153,15 @@ class PdfImageRecompressor {
     if (r(d['ImageMask']) == true) return null;
     if (d.containsKey('Decode') || d.containsKey('Matte')) return null;
     if (r(d['Mask']) is List) return null; // renk anahtarı maskesi
+    // /Matte'li (önceden karıştırılmış) maskenin boyutu ana resimle aynı olmalı: dokunulmaz.
+    final smask = r(d['SMask']);
+    if (smask is PdfStream && smask.dict.containsKey('Matte')) return null;
     final w = asInt(r(d['Width'])) ?? 0;
     final h = asInt(r(d['Height'])) ?? 0;
     if (w <= 0 || h <= 0 || (w < 64 && h < 64) || w * h > maxPixels) return null;
     final components = _components(d['ColorSpace']);
     if (components == null) return null;
+    final plainGray = components == 1 && _isPlainGray(d['ColorSpace']);
 
     final filters = filterNames(r(d['Filter']));
     if (filters.length > 1) return null;
@@ -162,23 +172,34 @@ class PdfImageRecompressor {
     }
     final parmsDict = parms is PdfDict ? parms : null;
 
-    if (filters.isEmpty) return _Plan(_Source.raw, w, h, components, 1);
+    if (filters.isEmpty) return _Plan(_Source.raw, w, h, components, 1, plainGray);
     switch (filters.single) {
       case 'DCTDecode' || 'DCT':
         if (parmsDict != null && parmsDict.containsKey('ColorTransform')) return null;
-        return _Plan(_Source.dct, w, h, components, 1);
+        return _Plan(_Source.dct, w, h, components, 1, plainGray);
       case 'FlateDecode' || 'Fl':
         final predictor = asInt(r(parmsDict?['Predictor'])) ?? 1;
-        if (predictor == 1) return _Plan(_Source.flate, w, h, components, 1);
+        if (predictor == 1) return _Plan(_Source.flate, w, h, components, 1, plainGray);
         if (predictor < 10 || predictor > 15) return null;
         final colors = asInt(r(parmsDict?['Colors'])) ?? 1;
         final bpc = asInt(r(parmsDict?['BitsPerComponent'])) ?? 8;
         final columns = asInt(r(parmsDict?['Columns'])) ?? 1;
         if (colors != components || bpc != 8 || columns != w) return null;
-        return _Plan(_Source.flate, w, h, components, predictor);
+        return _Plan(_Source.flate, w, h, components, predictor, plainGray);
       default:
         return null; // JPX, JBIG2, CCITT, LZW, RunLength...
     }
+  }
+
+  /// Kalibrasyonsuz gri mi? (DeviceGray; JPEG'e çevrilirken DeviceRGB'ye geçmek renk kaydırmaz.)
+  bool _isPlainGray(Object? value) {
+    final cs = doc.resolve(value);
+    if (cs is PdfName) return cs.value == 'DeviceGray' || cs.value == 'G';
+    if (cs is List && cs.length == 1) {
+      final family = doc.resolve(cs.first);
+      return family is PdfName && family.value == 'DeviceGray';
+    }
+    return false;
   }
 
   /// Desteklenen renk uzayının bileşen sayısı (1 ya da 3); değilse `null`.
@@ -242,13 +263,16 @@ class PdfImageRecompressor {
 }
 
 class _Plan {
-  const _Plan(this.source, this.width, this.height, this.components, this.predictor);
+  const _Plan(this.source, this.width, this.height, this.components, this.predictor, this.plainGray);
 
   final _Source source;
   final int width;
   final int height;
   final int components;
   final int predictor;
+
+  /// Kalibrasyonsuz gri (DeviceGray)?
+  final bool plainGray;
 }
 
 class _JpegInfo {

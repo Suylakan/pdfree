@@ -15,6 +15,29 @@ Uint8List inflateBytes(List<int> data) {
   }
 }
 
+/// zlib açma, ama çıktı [maxOutput] baytı aşarsa durur ve [PdfFormatException] fırlatır.
+///
+/// Küçük bir akış gigabaytlarca sıfıra açılabilir ("zip bombası"); resim verisi için
+/// beklenen boyut bellidir, fazlası okunmaz (bellek taşması ve uygulamanın çökmesi önlenir).
+Uint8List inflateBytesLimited(List<int> data, {required int maxOutput}) {
+  final sink = _LimitedSink(maxOutput + 1);
+  final input = ZLibDecoder().startChunkedConversion(sink);
+  const step = 64 * 1024;
+  try {
+    for (var i = 0; i < data.length; i += step) {
+      input.add(data.sublist(i, i + step > data.length ? data.length : i + step));
+      if (sink.exceeded) throw const PdfFormatException('Açılan veri beklenenden büyük');
+    }
+    input.close();
+  } on PdfFormatException {
+    rethrow;
+  } catch (e) {
+    throw PdfFormatException('Flate verisi açılamadı: $e');
+  }
+  if (sink.exceeded) throw const PdfFormatException('Açılan veri beklenenden büyük');
+  return sink.builder.takeBytes();
+}
+
 /// zlib (FlateDecode) sıkıştırma.
 Uint8List deflateBytes(List<int> data, {int level = 6}) {
   final out = ZLibEncoder(level: level).convert(data);
