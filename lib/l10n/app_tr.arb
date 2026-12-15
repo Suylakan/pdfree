@@ -311,5 +311,6 @@
         "type": "String"
       }
     }
-  }
+  },
+  "saveSourceChanged": "Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın."
 }

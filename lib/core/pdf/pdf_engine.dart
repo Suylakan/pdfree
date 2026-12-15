@@ -55,6 +55,16 @@ abstract interface class PdfEngine {
   Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress});
 }
 
+/// Kaynak dosya, açıldıktan sonra başka bir uygulama tarafından değiştirildi.
+class SourceChangedException implements Exception {
+  const SourceChangedException(this.path);
+
+  final String path;
+
+  @override
+  String toString() => 'SourceChangedException($path)';
+}
+
 /// PDFium'un ham çıktısını son hâline getiren işlem: artıkları temizleme,
 /// sıkıştırma ve şifreleme. [input] okunur, [output] yazılır.
 typedef PdfPostProcessor =

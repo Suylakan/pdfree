@@ -636,4 +636,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String compressResultSize(String size) {
     return 'Compressed document: $size';
   }
+
+  @override
+  String get saveSourceChanged =>
+      'The file was changed by another app while open. It was not saved, to avoid writing a corrupted file; close and reopen the document.';
 }

@@ -638,4 +638,8 @@ class AppLocalizationsTr extends AppLocalizations {
   String compressResultSize(String size) {
     return 'Sıkıştırılmış belge: $size';
   }
+
+  @override
+  String get saveSourceChanged =>
+      'Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın.';
 }

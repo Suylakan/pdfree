@@ -221,10 +221,18 @@ class PdfrxPdfEngine implements PdfEngine {
         } catch (_) {
           // Son işlem başarısız: şifre istenmişse şifresiz dosya ÜRETİLMEZ.
           if (plan.password?.isNotEmpty ?? false) rethrow;
-          // Yedek yol: katalog olmadan, yalnızca gereken sayfalarla yeni belge
-          // (silinen sayfaların artığı kalmaz; yer imleri / formlar kaybolur).
-          await _runNative(plan, sources, temp, baseId: null);
-          await _validate(temp, plan.pages.length, null);
+          // Yedek yol: katalog olmadan, yalnızca gereken sayfalarla yeni belge (yer imleri /
+          // formlar kaybolur). Ortak kaynak artıkları için yine temizleyiciden geçirilir;
+          // o da olmazsa ham çıktı son çare olarak kullanılır.
+          final fallback = p.join(work.path, 'fallback.pdf');
+          await _runNative(plan, sources, fallback, baseId: null);
+          try {
+            await _postProcess(fallback, temp, compression: plan.compression);
+            await _validate(temp, plan.pages.length, null);
+          } catch (_) {
+            await File(fallback).copy(temp);
+            await _validate(temp, plan.pages.length, null);
+          }
         }
       } catch (_) {
         await SafeFileWriter.discard(temp);
@@ -247,14 +255,20 @@ class PdfrxPdfEngine implements PdfEngine {
     if (plan.password?.isNotEmpty ?? false) return true;
     if (plan.compression != CompressionLevel.none) return true;
     if (plan.formEdits.isNotEmpty) return true;
+    // Herhangi bir kaynaktan (ana belge ya da birleştirilen dosya) yalnızca bazı sayfalar
+    // alındıysa: PDFium sayfa içe aktarırken ortak /Resources sözlüğünü TÜMÜYLE kopyalar,
+    // atılan sayfaların resimleri de gelir; temizlenmeli.
+    final used = <String, Set<int>>{};
+    for (final page in plan.pages) {
+      if (!page.isBlank) (used[page.sourceId] ??= {}).add(page.sourceIndex);
+    }
     final base = plan.baseSourceId;
-    if (base == null) return false;
-    final total = _documents[base]?.pages.length ?? 0;
-    final used = {
-      for (final page in plan.pages)
-        if (!page.isBlank && page.sourceId == base) page.sourceIndex,
-    };
-    return used.length < total;
+    if (base != null) used.putIfAbsent(base, () => {});
+    for (final MapEntry(key: id, value: indexes) in used.entries) {
+      final total = _documents[id]?.pages.length ?? 0;
+      if (indexes.length < total) return true;
+    }
+    return false;
   }
 
   /// Plan için gereken kaynak dosyaları. Disktekinden emin olunamayan kaynak (silinmiş,
@@ -272,7 +286,13 @@ class PdfrxPdfEngine implements PdfEngine {
       if (file == null || doc == null) throw StateError('Kaynak belge kapalı: $id');
       if (await file.isUnchanged()) {
         result[id] = NativeSource(file.path, file.password);
+      } else if (await File(file.path).exists()) {
+        // Dosya açıkken YERİNDE değiştirilmiş olabilir: PDFium nesneleri gerektikçe o
+        // dosyadan okuduğu için bellekteki kopya da karışık (bozuk) çıkar. Bozuk dosya
+        // yazmak yerine dur; kullanıcıya belgeyi yeniden açmasını söyle.
+        throw SourceChangedException(file.path);
       } else {
+        // Silinmiş / taşınmış: açık tutamaç hâlâ eski içeriği gösterir, bellekten yazılabilir.
         final copy = p.join(work.path, 'src-${result.length}.pdf');
         await File(copy).writeAsBytes(await doc.encodePdf(removeSecurity: true), flush: true);
         result[id] = NativeSource(copy, null);

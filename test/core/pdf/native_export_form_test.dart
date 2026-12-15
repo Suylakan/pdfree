@@ -11,6 +11,8 @@ import 'package:pdfree/core/pdf/pdf_password.dart';
 import 'package:pdfree/core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'postprocess/raw_pdf_builder.dart';
+
 /// Form okuma / doldurma ve kataloğu koruyan dışa aktarmanın GERÇEK PDFium testi.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -157,28 +159,73 @@ void main() {
     expect((await doc.pages[2].loadStructuredText(ensureLoaded: true)).fullText, contains('1'));
   });
 
-  test('kaynak dosya açıldıktan sonra değiştiyse bellekteki kopyadan kaydedilir', () async {
+  test('kaynak dosya açıkken yerinde değiştirildiyse bozuk dosya yazılmaz (SourceChangedException)', () async {
     final path = await writeForm('degisen.pdf', pages: 2);
     final src = await engine.open(path, promptPassword: noPassword);
-    // Dosya başka bir uygulama tarafından değiştirilmiş gibi: içeriği tek sayfaya iner.
     final other = pw.Document()..addPage(pw.Page(build: (_) => pw.Text('baska')));
-    // Windows'ta açık dosyanın üzerine yazılamayabilir; o durumda test anlamsız, atla.
+    // Windows'ta açık dosyanın üzerine yazılamayabilir; o durumda senaryo oluşmaz.
     try {
       await File(path).writeAsBytes(await other.save());
     } on FileSystemException {
       return;
     }
+    await expectLater(
+      engine.exportToTemp(
+        ExportPlan(baseSourceId: src.id, pages: [ExportPage(sourceId: src.id, sourceIndex: 1)]),
+        nearPath: '${dir.path}/bellekten.pdf',
+      ),
+      throwsA(isA<SourceChangedException>()),
+    );
+  });
+
+  test('birleştirilen dosyadan bazı sayfalar alınınca ortak kaynaktaki atılan sayfanın resmi kalmaz', () async {
+    String stream(String c, {String extra = ''}) => '<< /Length ${c.length} $extra >>\nstream\n$c\nendstream';
+    String image(String marker) => '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 '
+        '/ColorSpace /DeviceGray /Length 4 /Name /$marker >>\nstream\n${String.fromCharCodes([0, 255, 255, 0])}\nendstream';
+    // B: iki sayfa, tek ortak /Resources (FPDF/TCPDF tarzı).
+    final b = File('${dir.path}/ortak.pdf')
+      ..writeAsBytesSync(
+        buildRawPdf({
+          1: '<< /Type /Catalog /Pages 2 0 R >>',
+          2: '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+          3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources 10 0 R >>',
+          4: stream('q 100 0 0 100 0 0 cm /ImA Do Q'),
+          5: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 6 0 R /Resources 10 0 R >>',
+          6: stream('q 100 0 0 100 0 0 cm /ImB Do Q'),
+          10: '<< /XObject << /ImA 11 0 R /ImB 12 0 R >> >>',
+          11: image('ACIKRESIM'),
+          12: image('GIZLIRESIM'),
+        }),
+      );
+    final a = await engine.open(await writeForm('ana.pdf', pages: 1), promptPassword: noPassword);
+    final merged = await engine.open(b.path, promptPassword: noPassword);
     final out = await export(
       ExportPlan(
-        baseSourceId: src.id,
-        pages: [ExportPage(sourceId: src.id, sourceIndex: 1)],
+        baseSourceId: a.id,
+        pages: [ExportPage(sourceId: a.id, sourceIndex: 0), ExportPage(sourceId: merged.id, sourceIndex: 0)],
       ),
-      'bellekten.pdf',
+      'birlesik.pdf',
     );
-    final result = await engine.open(out, promptPassword: noPassword);
-    expect(result.pageCount, 1);
-    final doc = engine.documentOf(result.id)!;
-    expect((await doc.pages[0].loadStructuredText(ensureLoaded: true)).fullText, contains('2'));
+    final text = _allStreamsText(File(out).readAsBytesSync());
+    expect(text, contains('ACIKRESIM'));
+    expect(text, isNot(contains('GIZLIRESIM')));
+  });
+
+  test('karma AcroForm + XFA formun alanları okunur (doldurulabilir)', () async {
+    final path = '${dir.path}/karma.pdf';
+    File(path).writeAsBytesSync(
+      buildRawPdf({
+        1: '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /XFA [(datasets) 6 0 R] >> >>',
+        2: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [5 0 R] >>',
+        5: '<< /Type /Annot /Subtype /Widget /FT /Tx /T (ad) /V (eski) /Rect [50 50 250 80] /P 3 0 R /F 4 >>',
+        6: '<< /Length 11 >>\nstream\n<xfa></xfa>\nendstream',
+      }),
+    );
+    final src = await engine.open(path, promptPassword: noPassword);
+    final info = await engine.readForm(src.id);
+    expect(info.byName('ad'), hasLength(1));
+    expect(info.byName('ad').single.value, 'eski');
   });
 
   test('şifre istenip son işlem şifreleyemezse şifresiz dosya üretilmez', () async {

@@ -47,7 +47,9 @@ class FormReadTask extends BackgroundWorkerTask<List<FormWidget>> {
     final doc = loadNativeDocument(source);
     if (doc == null) return true;
     _doc = doc;
-    if (pdfium.FPDF_GetFormType(doc) != FORMTYPE_ACRO_FORM) return true;
+    // Karma (AcroForm + XFA) formlar XFA_FOREGROUND döner: AcroForm alanları yine
+    // doldurulur (kaydederken eski XFA atılır). Form yoksa sayfalar hiç yüklenmez.
+    if (pdfium.FPDF_GetFormType(doc) == FORMTYPE_NONE) return true;
     final info = calloc<FPDF_FORMFILLINFO>();
     info.ref.version = 1;
     _info = info;

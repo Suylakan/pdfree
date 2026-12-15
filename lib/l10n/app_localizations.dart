@@ -1246,6 +1246,12 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Sıkıştırılmış belge: {size}'**
   String compressResultSize(String size);
+
+  /// No description provided for @saveSourceChanged.
+  ///
+  /// In tr, this message translates to:
+  /// **'Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın.'**
+  String get saveSourceChanged;
 }
 
 class _AppLocalizationsDelegate

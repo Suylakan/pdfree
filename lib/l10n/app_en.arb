@@ -191,5 +191,6 @@
   "scanNoCamera": "Couldn't open the camera",
   "securityTooLong": "Password is too long (at most 127 bytes)",
   "fileTooLargeToSave": "The file is too large to save on this device at once ({size}). Choose fewer pages or a lower resolution.",
-  "compressResultSize": "Compressed document: {size}"
+  "compressResultSize": "Compressed document: {size}",
+  "saveSourceChanged": "The file was changed by another app while open. It was not saved, to avoid writing a corrupted file; close and reopen the document."
 }
