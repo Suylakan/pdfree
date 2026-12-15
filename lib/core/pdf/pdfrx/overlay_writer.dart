@@ -48,7 +48,7 @@ class OverlayWriter {
       // akışına yazılmamış nesneleri geçersiz kılabildiği için sıra önemli.
       final ordered = [
         ...ops.where((o) => o is MarkupOp || o is InkOp || o is NoteOp),
-        ...ops.where((o) => o is TextOp || o is ImageOp || o is PathOp),
+        ...ops.where((o) => o is TextOp || o is ImageOp || o is PathOp || o is InvisibleTextOp),
       ];
       for (final op in ordered) {
         switch (op) {
@@ -64,6 +64,8 @@ class OverlayWriter {
             contentChanged |= _addImage(page, op, toPdf);
           case PathOp():
             contentChanged |= _addPaths(page, op, toPdf);
+          case InvisibleTextOp():
+            contentChanged |= _addInvisibleText(page, op, toPdf);
         }
       }
       // Sayfa nesneleri eklendiyse içerik akışını yeniden üret.
@@ -237,6 +239,40 @@ class OverlayWriter {
       final y = toPdf(line.yAxis) - o;
       _p.FPDFPageObj_Transform(obj, x.dx, x.dy, y.dx, y.dy, o.dx, o.dy);
       added |= _p.FPDFPage_InsertObject(page, obj) != 0;
+    }
+    return added;
+  }
+
+  /// OCR satırları: görünmez metin (render modu 3), her satır taranmış görüntüdeki
+  /// genişliğine yatayda ölçeklenir; seçim / arama vurgusu doğru yere düşer.
+  bool _addInvisibleText(FPDF_PAGE page, InvisibleTextOp op, Offset Function(Offset) toPdf) {
+    final font = _loadFont();
+    if (font == null || font == ffi.nullptr) return false;
+    final bounds = calloc<ffi.Float>(4);
+    var added = false;
+    try {
+      for (final line in op.lines) {
+        final size = line.height * 0.8;
+        final obj = _p.FPDFPageObj_CreateTextObj(_doc, font, size);
+        if (obj == ffi.nullptr) continue;
+        final text = _wide(line.text);
+        _p.FPDFText_SetText(obj, text);
+        calloc.free(text);
+        _p.FPDFTextObj_SetTextRenderMode(obj, FPDF_TEXT_RENDERMODE.FPDF_TEXTRENDERMODE_INVISIBLE);
+        // Doğal genişlik (dönüşümsüz): satır genişliğine sığdırmak için ölçek.
+        var scaleX = 1.0;
+        if (_p.FPDFPageObj_GetBounds(obj, bounds, bounds + 1, bounds + 2, bounds + 3) != 0) {
+          final natural = bounds[2] - bounds[0];
+          if (natural > 0.1) scaleX = line.width / natural;
+        }
+        final o = toPdf(line.origin);
+        final x = toPdf(line.xAxis) - o;
+        final y = toPdf(line.yAxis) - o;
+        _p.FPDFPageObj_Transform(obj, x.dx * scaleX, x.dy * scaleX, y.dx, y.dy, o.dx, o.dy);
+        added |= _p.FPDFPage_InsertObject(page, obj) != 0;
+      }
+    } finally {
+      calloc.free(bounds);
     }
     return added;
   }

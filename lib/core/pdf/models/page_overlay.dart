@@ -195,3 +195,27 @@ class ImageAsset {
 
   double get aspectRatio => pixelWidth / pixelHeight;
 }
+
+/// OCR ile tanınan bir satır: metin ve sayfadaki dörtgeni (sol-üst, sağ-üst, sağ-alt,
+/// sol-alt; döndürülmemiş sayfa uzayı, punto).
+@immutable
+class OcrTextLine {
+  const OcrTextLine(this.text, this.quad);
+
+  final String text;
+  final List<Offset> quad;
+}
+
+/// OCR katmanı (sayfa başına bir tane): ekranda ÇİZİLMEZ, seçilemez. Kaydedilince PDF'e
+/// görünmez metin olarak yazılır; taranmış sayfa aranabilir ve kopyalanabilir olur.
+final class OcrTextOverlay extends PageOverlay {
+  const OcrTextOverlay({required super.id, required this.lines});
+
+  final List<OcrTextLine> lines;
+
+  @override
+  Rect get bounds => Rect.zero;
+
+  @override
+  OcrTextOverlay translate(Offset delta) => this;
+}

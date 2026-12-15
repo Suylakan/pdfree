@@ -150,3 +150,32 @@ final class PathOp extends ExportOp {
   final int color;
   final double width;
 }
+
+/// Görünmez (aranabilir / kopyalanabilir) bir metin satırı. [origin] taban çizgisinin
+/// başı; [xAxis] / [yAxis] origin'den 1 punto uzaklıkta, satır yönü ve "yukarı" yönü.
+/// Yazı, satırın [width] genişliğine yatay olarak sığdırılır.
+@immutable
+class InvisibleLineOp {
+  const InvisibleLineOp({
+    required this.text,
+    required this.origin,
+    required this.xAxis,
+    required this.yAxis,
+    required this.width,
+    required this.height,
+  });
+
+  final String text;
+  final Offset origin;
+  final Offset xAxis;
+  final Offset yAxis;
+  final double width;
+  final double height;
+}
+
+/// OCR metin katmanı (görünmez metin, gömülü Unicode fontla).
+final class InvisibleTextOp extends ExportOp {
+  const InvisibleTextOp({required this.lines});
+
+  final List<InvisibleLineOp> lines;
+}

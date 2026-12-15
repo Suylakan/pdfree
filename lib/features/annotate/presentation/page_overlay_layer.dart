@@ -212,7 +212,7 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
 
           // Seç modu: içerikleri seç, taşı, boyutlandır
           if (tool == EditorTool.select) ...[
-            for (final overlay in overlays.where((o) => o is! NoteOverlay))
+            for (final overlay in overlays.where((o) => o is! NoteOverlay && o is! OcrTextOverlay))
               _selectableRegion(overlay, geometry, selectedId == overlay.id),
             // Tutamaçlar en üstte: başka bir içeriğin bölgesi onları örtmesin.
             if (selected != null) ..._selectionHandles(selected, geometry),

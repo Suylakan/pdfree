@@ -81,7 +81,7 @@ class ExportPlanBuilder {
       for (final overlay in page.overlays) {
         final op = await _toOp(session, page, overlay);
         if (op != null) ops.add(op);
-        needsFont |= op is TextOp;
+        needsFont |= op is TextOp || op is InvisibleTextOp;
       }
       pages.add(
         ExportPage(sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns, ops: ops),
@@ -114,6 +114,8 @@ class ExportPlanBuilder {
         return asset == null ? null : _imageOp(overlay, asset);
       case SignatureOverlay():
         return _signatureOp(overlay);
+      case OcrTextOverlay(:final lines):
+        return lines.isEmpty ? null : invisibleTextOp(lines);
     }
   }
 
@@ -164,6 +166,37 @@ class ExportPlanBuilder {
       pixelWidth: asset.pixelWidth,
       pixelHeight: asset.pixelHeight,
     );
+  }
+
+  /// OCR satırlarını görünmez metin işlemine çevirir. Taban çizgisi kutunun altından
+  /// yüksekliğin %20'si yukarıda (alt uzantılı harfler kutunun içinde kalsın).
+  static InvisibleTextOp invisibleTextOp(List<OcrTextLine> lines) {
+    final ops = <InvisibleLineOp>[];
+    for (final line in lines) {
+      if (line.text.trim().isEmpty || line.quad.length != 4) continue;
+      final tl = line.quad[0];
+      final tr = line.quad[1];
+      final bl = line.quad[3];
+      final along = tr - tl;
+      final up = tl - bl;
+      final width = along.distance;
+      final height = up.distance;
+      if (width < 1 || height < 1) continue;
+      final ux = along / width;
+      final uy = up / height;
+      final origin = bl + uy * (height * 0.2);
+      ops.add(
+        InvisibleLineOp(
+          text: line.text,
+          origin: origin,
+          xAxis: origin + ux,
+          yAxis: origin + uy,
+          width: width,
+          height: height,
+        ),
+      );
+    }
+    return InvisibleTextOp(lines: ops);
   }
 
   PathOp _signatureOp(SignatureOverlay sig) {

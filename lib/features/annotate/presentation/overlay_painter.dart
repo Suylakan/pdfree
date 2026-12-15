@@ -65,6 +65,8 @@ class OverlayPainter extends CustomPainter {
         _paintImage(canvas, overlay);
       case SignatureOverlay():
         _paintSignature(canvas, overlay);
+      case OcrTextOverlay():
+        break; // Görünmez metin katmanı: ekranda çizilmez.
     }
   }
 
