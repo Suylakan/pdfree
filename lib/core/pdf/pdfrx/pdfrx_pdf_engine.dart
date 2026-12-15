@@ -13,9 +13,12 @@ import '../models/form_field.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
 import '../postprocess/rewriter_post_processor.dart';
+import '../text_lines.dart';
 import 'form_read_task.dart';
 import 'native_export_task.dart';
 import 'native_util.dart';
+import 'text_objects_native.dart';
+import 'text_replace_native.dart';
 
 /// [PdfEngine]'in pdfrx (PDFium) uygulaması.
 ///
@@ -182,6 +185,13 @@ class PdfrxPdfEngine implements PdfEngine {
     return FormInfo(widgets);
   }
 
+  @override
+  Future<List<PdfTextObject>> readTextObjects(String sourceId, int pageIndex) async {
+    final file = _files[sourceId];
+    if (file == null) return const [];
+    return _runner.computeCooperativeTask(createTextObjectsReadTask, (NativeSource(file.path, file.password), pageIndex));
+  }
+
   // ------------------------------------------------------------------ Dışa aktarma
 
   static PdfrxCooperativeTaskRunner get _runner {
@@ -333,7 +343,7 @@ class PdfrxPdfEngine implements PdfEngine {
       ],
     );
     final error = await _runner.computeCooperativeTask(createNativeExportTask, job);
-    if (error != null) throw PdfException(error);
+    if (error != null) throw isTextEditMismatch(error) ? const TextEditMismatchException() : PdfException(error);
   }
 
   /// Üretilen dosya PDFium ile açılıp sayfa sayısı doğrulanır (bozuk dosya asla kaydedilmez).

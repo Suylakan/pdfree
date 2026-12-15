@@ -726,4 +726,33 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ocrAllPagesHint =>
       'Pages that already have text are read again too';
+
+  @override
+  String get toolEditText => 'Edit text';
+
+  @override
+  String get toolHintEditText => 'Tap the line you want to edit';
+
+  @override
+  String get editTextLoading => 'Reading the page text…';
+
+  @override
+  String get editTextNoText =>
+      'This page has no editable text. For scanned pages use “Recognize text (OCR)”.';
+
+  @override
+  String get editTextNoLine => 'There is no editable line here';
+
+  @override
+  String get editTextDialogTitle => 'Edit line';
+
+  @override
+  String get editTextHint => 'Enter: apply · Esc: cancel';
+
+  @override
+  String get saveTextEditMismatch =>
+      'The edited text was not found in the file (it may have changed outside the app). Reopen the document and try again.';
+
+  @override
+  String get editTextRestore => 'Restore original text';
 }

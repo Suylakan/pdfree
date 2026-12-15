@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/errors/app_failure.dart';
-import '../../../core/pdf/pdf_engine.dart' show SourceChangedException;
+import '../../../core/pdf/pdf_engine.dart' show SourceChangedException, TextEditMismatchException;
 import '../../../core/utils/format.dart';
 import '../../../l10n/app_localizations.dart';
 import '../application/document_controller.dart';
@@ -332,6 +332,7 @@ void _report(BuildContext context, AppFailure? failure, {String? success}) {
     // Belge geri yüklenemedi; düzenlemeler görünür bir kurtarma dosyasında.
     SaveFailedFailure(cause: RecoveredCopy(:final path)) => l10n.saveRecovered(path),
     SaveFailedFailure(cause: SourceChangedException()) => l10n.saveSourceChanged,
+    SaveFailedFailure(cause: TextEditMismatchException()) => l10n.saveTextEditMismatch,
     SaveFailedFailure(fileLocked: true) => l10n.saveFailedLocked,
     SaveFailedFailure() => l10n.saveFailed,
     FileNotFoundFailure() => l10n.homeFileMissing,

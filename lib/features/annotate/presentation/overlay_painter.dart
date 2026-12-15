@@ -67,7 +67,63 @@ class OverlayPainter extends CustomPainter {
         _paintSignature(canvas, overlay);
       case OcrTextOverlay():
         break; // Görünmez metin katmanı: ekranda çizilmez.
+      case TextEditOverlay():
+        _paintTextEdit(canvas, overlay);
     }
+  }
+
+  /// Düzenlenen satır: özgün satır zemin rengiyle örtülür, yeni metin aynı taban
+  /// çizgisine, aynı boyut ve renkle (Noto Sans ile yaklaşık) çizilir.
+  void _paintTextEdit(Canvas canvas, TextEditOverlay edit) {
+    final line = edit.line;
+    final style = line.dominant;
+    final size = style.fontSize;
+    final dir = line.first.direction;
+    final up = line.first.up;
+    // Örtü: taban çizgisinin 0,85 em üstünden 0,25 em altına (komşu satırlara taşmasın).
+    var start = double.infinity;
+    var end = -double.infinity;
+    for (final o in line.objects) {
+      final b = o.bounds;
+      for (final c in [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]) {
+        final along = (c - line.first.origin).dx * dir.dx + (c - line.first.origin).dy * dir.dy;
+        start = start < along ? start : along;
+        end = end > along ? end : along;
+      }
+    }
+    Offset at(double along, double rise) => line.first.origin + dir * along + up * rise;
+    final cover = Path()
+      ..moveTo(geometry.toView(at(start - 0.5, 0.85 * size)).dx, geometry.toView(at(start - 0.5, 0.85 * size)).dy)
+      ..lineTo(geometry.toView(at(end + 0.5, 0.85 * size)).dx, geometry.toView(at(end + 0.5, 0.85 * size)).dy)
+      ..lineTo(geometry.toView(at(end + 0.5, -0.25 * size)).dx, geometry.toView(at(end + 0.5, -0.25 * size)).dy)
+      ..lineTo(geometry.toView(at(start - 0.5, -0.25 * size)).dx, geometry.toView(at(start - 0.5, -0.25 * size)).dy)
+      ..close();
+    canvas.drawPath(cover, Paint()..color = Color(edit.coverColor).withValues(alpha: 1));
+    if (edit.text.isEmpty) return;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: edit.text,
+        style: TextStyle(
+          fontFamily: 'NotoSans',
+          fontSize: size * geometry.scale,
+          color: Color(style.color).withValues(alpha: 1),
+          fontWeight: style.bold ? FontWeight.bold : FontWeight.normal,
+          fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final origin = geometry.toView(line.first.origin);
+    final xAxis = geometry.toView(line.first.origin + dir) - origin;
+    canvas
+      ..save()
+      ..translate(origin.dx, origin.dy)
+      ..rotate(xAxis.direction);
+    painter.paint(canvas, Offset(0, -painter.computeDistanceToActualBaseline(TextBaseline.alphabetic)));
+    canvas.restore();
+    painter.dispose();
   }
 
   void _paintMarkup(Canvas canvas, MarkupOverlay m) {

@@ -7,6 +7,8 @@ import 'package:ffi/ffi.dart';
 import 'package:pdfium_flutter/pdfium_flutter.dart';
 
 import '../export/export_plan.dart';
+import '../font_rename.dart';
+import 'text_replace_native.dart';
 
 /// İşaretleme / metin / resim / imza içeriklerini bir PDFium belgesinin sayfalarına yazar.
 ///
@@ -46,18 +48,25 @@ class OverlayWriter {
       var contentChanged = false;
       // Önce açıklamalar, sonra sayfa nesneleri: açıklama oluşturmak, henüz içerik
       // akışına yazılmamış nesneleri geçersiz kılabildiği için sıra önemli.
-      final ordered = [
-        ...ops.where((o) => o is MarkupOp || o is InkOp || o is NoteOp),
-        ...ops.where((o) => o is TextOp || o is ImageOp || o is PathOp || o is InvisibleTextOp),
-      ];
+      for (final op in ops.whereType<MarkupOp>()) {
+        _addMarkup(page, op, toPdf);
+      }
+      for (final op in ops.whereType<InkOp>()) {
+        _addInk(page, op, toPdf);
+      }
+      for (final op in ops.whereType<NoteOp>()) {
+        _addNote(page, op, toPdf);
+      }
+      // Özgün metin düzenlemeleri, yeni nesneler eklenmeden önce (nesne dizinleri bozulmasın).
+      final edits = [for (final op in ops.whereType<ReplaceTextOp>()) ...op.lines];
+      if (edits.isNotEmpty) {
+        contentChanged |= TextReplacer(_doc, _loadFont).apply(page, edits, left: left, top: top);
+      }
+      final ordered = ops.where((o) => o is TextOp || o is ImageOp || o is PathOp || o is InvisibleTextOp);
       for (final op in ordered) {
         switch (op) {
-          case MarkupOp():
-            _addMarkup(page, op, toPdf);
-          case InkOp():
-            _addInk(page, op, toPdf);
-          case NoteOp():
-            _addNote(page, op, toPdf);
+          case MarkupOp() || InkOp() || NoteOp() || ReplaceTextOp():
+            break; // yukarıda yazıldı
           case TextOp():
             contentChanged |= _addText(page, op, toPdf);
           case ImageOp():
@@ -206,7 +215,8 @@ class OverlayWriter {
 
   FPDF_FONT? _loadFont() {
     if (_font != null) return _font;
-    final bytes = fontBytes;
+    // Benzersiz PostScript adı: belgedeki aynı adlı (alt küme) fontla karışmasın.
+    final bytes = fontBytes == null ? null : renamePostScriptName(fontBytes!, kEmbeddedFontName);
     if (bytes != null) {
       final data = calloc<ffi.Uint8>(bytes.length);
       data.asTypedList(bytes.length).setAll(0, bytes);

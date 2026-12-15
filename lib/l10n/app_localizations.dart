@@ -1396,6 +1396,60 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Zaten metni olan sayfalar da yeniden okunur'**
   String get ocrAllPagesHint;
+
+  /// No description provided for @toolEditText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni düzenle'**
+  String get toolEditText;
+
+  /// No description provided for @toolHintEditText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Düzenlemek istediğiniz satıra dokunun'**
+  String get toolHintEditText;
+
+  /// No description provided for @editTextLoading.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfadaki metin okunuyor…'**
+  String get editTextLoading;
+
+  /// No description provided for @editTextNoText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Bu sayfada düzenlenebilir metin yok. Taranmış sayfalar için “Metni tanı (OCR)” kullanın.'**
+  String get editTextNoText;
+
+  /// No description provided for @editTextNoLine.
+  ///
+  /// In tr, this message translates to:
+  /// **'Burada düzenlenebilir bir satır yok'**
+  String get editTextNoLine;
+
+  /// No description provided for @editTextDialogTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Satırı düzenle'**
+  String get editTextDialogTitle;
+
+  /// No description provided for @editTextHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Enter: uygula · Esc: vazgeç'**
+  String get editTextHint;
+
+  /// No description provided for @saveTextEditMismatch.
+  ///
+  /// In tr, this message translates to:
+  /// **'Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.'**
+  String get saveTextEditMismatch;
+
+  /// No description provided for @editTextRestore.
+  ///
+  /// In tr, this message translates to:
+  /// **'Özgün metne dön'**
+  String get editTextRestore;
 }
 
 class _AppLocalizationsDelegate

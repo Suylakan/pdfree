@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../text_lines.dart';
+
 /// Bir sayfaya eklenen içerik (işaretleme, çizim, not, metin, resim, imza).
 ///
 /// KOORDİNATLAR: Tümü sayfanın DÖNDÜRÜLMEMİŞ hâlinde, sol-üst köşe orijinli,
@@ -218,4 +220,30 @@ final class OcrTextOverlay extends PageOverlay {
 
   @override
   OcrTextOverlay translate(Offset delta) => this;
+}
+
+/// Sayfadaki özgün bir metin satırının düzenlenmiş hâli. Kaydedince satırın değişen
+/// metin nesneleri kaldırılır, yeni metin aynı konum, boyut ve renkle yazılır.
+///
+/// Ekranda (kaydetmeden önce) özgün satır [coverColor] ile örtülüp yeni metin çizilir.
+final class TextEditOverlay extends PageOverlay {
+  const TextEditOverlay({required super.id, required this.line, required this.text, this.coverColor = 0xFFFFFFFF});
+
+  /// Özgün satır (okunduğu hâliyle).
+  final PdfTextLine line;
+
+  /// Satırın yeni metni.
+  final String text;
+
+  /// Önizlemede özgün satırı örten zemin rengi (sayfadan örneklenir).
+  final int coverColor;
+
+  @override
+  Rect get bounds => line.bounds;
+
+  /// Özgün metin yerinde düzenlenir; taşınamaz.
+  @override
+  TextEditOverlay translate(Offset delta) => this;
+
+  TextEditOverlay withText(String value) => TextEditOverlay(id: id, line: line, text: value, coverColor: coverColor);
 }

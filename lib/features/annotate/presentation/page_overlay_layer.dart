@@ -14,6 +14,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../document/application/document_controller.dart';
 import '../../document/application/export_plan_builder.dart';
 import '../../document/domain/page_ref.dart';
+import '../../edit_text/presentation/text_edit_layer.dart';
 import '../application/editor_tools.dart';
 import '../application/text_snapping.dart';
 import 'annotation_dialogs.dart';
@@ -210,9 +211,13 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
               ),
             ),
 
+          // Metni düzenle: satıra dokununca yerinde düzenleyici
+          if (tool == EditorTool.editText)
+            Positioned.fill(child: TextEditLayer(page: widget.page, pageRef: _pageRef, geometry: geometry)),
+
           // Seç modu: içerikleri seç, taşı, boyutlandır
           if (tool == EditorTool.select) ...[
-            for (final overlay in overlays.where((o) => o is! NoteOverlay && o is! OcrTextOverlay))
+            for (final overlay in overlays.where((o) => o is! NoteOverlay && o is! OcrTextOverlay && o is! TextEditOverlay))
               _selectableRegion(overlay, geometry, selectedId == overlay.id),
             // Tutamaçlar en üstte: başka bir içeriğin bölgesi onları örtmesin.
             if (selected != null) ..._selectionHandles(selected, geometry),

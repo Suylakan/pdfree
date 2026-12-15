@@ -152,6 +152,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     const SingleActivator(LogicalKeyboardKey.keyP): const _ToolIntent(EditorTool.ink),
     const SingleActivator(LogicalKeyboardKey.keyN): const _ToolIntent(EditorTool.note),
     const SingleActivator(LogicalKeyboardKey.keyT): const _ToolIntent(EditorTool.text),
+    const SingleActivator(LogicalKeyboardKey.keyE): const _ToolIntent(EditorTool.editText),
   };
 
   DocumentController get _controller => ref.read(documentControllerProvider.notifier);
@@ -173,14 +174,34 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     super.initState();
     // Masaüstünde pencere kapatılırken kaydedilmemiş değişiklik uyarısı.
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    FocusManager.instance.addListener(_keepKeyboardFocus);
     // Resimlerden / taramadan oluşturulan belge: metin hemen tanınır (aranabilir PDF).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && ref.read(ocrAfterOpenProvider.notifier).take()) _recognize(scope: OcrScope.withoutText);
     });
   }
 
+  /// Klavye kısayollarının bağlı olduğu düğüm.
+  final _editorFocus = FocusNode(debugLabel: 'editor');
+
+  /// Yerinde bir metin alanı / menü kapanınca odak bu ekranın sayfa kapsamına düşerse
+  /// (kısayolların ÜSTÜ) düzenleyiciye geri alınır; yoksa Ctrl+Z vb. çalışmaz. Başka bir
+  /// sayfa ya da pencere (iletişim kutusu) öndeyse dokunulmaz.
+  void _keepKeyboardFocus() {
+    final primary = FocusManager.instance.primaryFocus;
+    if (!mounted || primary is! FocusScopeNode || _editorFocus.context == null) return;
+    if (!identical(primary, _editorFocus.enclosingScope)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(FocusManager.instance.primaryFocus, _editorFocus.enclosingScope)) {
+        _editorFocus.requestFocus();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_keepKeyboardFocus);
+    _editorFocus.dispose();
     _lifecycle.dispose();
     _viewer.dispose();
     super.dispose();
@@ -402,6 +423,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
         child: Actions(
           actions: actions,
           child: Focus(
+            focusNode: _editorFocus,
             autofocus: true,
             child: PdfDropTarget(
               onPdfDropped: _mode == _Mode.organize ? (path) => _queueInsertPdf(path) : null,

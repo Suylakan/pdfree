@@ -15,6 +15,7 @@ import 'annotation_dialogs.dart';
   EditorTool.ink => (icon: Icons.gesture, label: l10n.toolInk),
   EditorTool.note => (icon: Icons.sticky_note_2_outlined, label: l10n.toolNote),
   EditorTool.text => (icon: Icons.title, label: l10n.toolText),
+  EditorTool.editText => (icon: Icons.edit_note, label: l10n.toolEditText),
 };
 
 /// Araç düğmeleri (+ resim ve imza eylemleri). Masaüstü üst çubukta ve mobil araç şeridinde kullanılır.
@@ -88,6 +89,7 @@ class ToolOptionsPanel extends ConsumerWidget {
       EditorTool.ink => l10n.toolHintInk,
       EditorTool.highlight || EditorTool.underline || EditorTool.strikeout => l10n.toolHintMarkup,
       EditorTool.note || EditorTool.text => l10n.toolHintTap,
+      EditorTool.editText => l10n.toolHintEditText,
       EditorTool.select => null,
     };
 
@@ -106,7 +108,7 @@ class ToolOptionsPanel extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(hint, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
-        if (tool != EditorTool.select) ...[
+        if (tool != EditorTool.select && tool != EditorTool.editText) ...[
           const SizedBox(height: 16),
           Text(l10n.toolColor, style: theme.textTheme.labelLarge),
           const SizedBox(height: 8),

@@ -377,5 +377,14 @@
   "documentTextLoading": "Metin hazırlanıyor…",
   "documentTextEmpty": "Belgede seçilebilir metin yok. “Metni tanı (OCR)” ile okutabilirsiniz.",
   "documentTextTruncated": "Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.",
-  "ocrAllPagesHint": "Zaten metni olan sayfalar da yeniden okunur"
+  "ocrAllPagesHint": "Zaten metni olan sayfalar da yeniden okunur",
+  "toolEditText": "Metni düzenle",
+  "toolHintEditText": "Düzenlemek istediğiniz satıra dokunun",
+  "editTextLoading": "Sayfadaki metin okunuyor…",
+  "editTextNoText": "Bu sayfada düzenlenebilir metin yok. Taranmış sayfalar için “Metni tanı (OCR)” kullanın.",
+  "editTextNoLine": "Burada düzenlenebilir bir satır yok",
+  "editTextDialogTitle": "Satırı düzenle",
+  "editTextHint": "Enter: uygula · Esc: vazgeç",
+  "saveTextEditMismatch": "Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.",
+  "editTextRestore": "Özgün metne dön"
 }

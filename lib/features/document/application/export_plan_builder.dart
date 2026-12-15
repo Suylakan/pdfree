@@ -81,7 +81,7 @@ class ExportPlanBuilder {
       for (final overlay in page.overlays) {
         final op = await _toOp(session, page, overlay);
         if (op != null) ops.add(op);
-        needsFont |= op is TextOp || op is InvisibleTextOp;
+        needsFont |= op is TextOp || op is InvisibleTextOp || op is ReplaceTextOp;
       }
       pages.add(
         ExportPage(sourceId: page.sourceId, sourceIndex: page.sourceIndex, quarterTurns: page.quarterTurns, ops: ops),
@@ -116,6 +116,10 @@ class ExportPlanBuilder {
         return _signatureOp(overlay);
       case OcrTextOverlay(:final lines):
         return lines.isEmpty ? null : invisibleTextOp(lines);
+      case TextEditOverlay(:final line, :final text):
+        return line.text == text
+            ? null
+            : ReplaceTextOp(lines: [ReplaceLineOp(objects: line.objects, originalText: line.text, newText: text)]);
     }
   }
 

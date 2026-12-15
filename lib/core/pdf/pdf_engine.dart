@@ -3,6 +3,7 @@ import 'dart:io';
 import 'export/export_plan.dart';
 import 'models/form_field.dart';
 import 'models/source_document.dart';
+import 'text_lines.dart';
 
 /// Şifre sorusu: kaçıncı deneme olduğu bilgisiyle birlikte.
 class PasswordRequest {
@@ -47,6 +48,9 @@ abstract interface class PdfEngine {
   /// Kaynağın form alanlarını okur (form yoksa boş).
   Future<FormInfo> readForm(String sourceId);
 
+  /// Kaynağın [pageIndex] sayfasındaki metin nesneleri (metin düzenleme için).
+  Future<List<PdfTextObject>> readTextObjects(String sourceId, int pageIndex);
+
   /// [plan]'a göre yeni bir PDF üretir ve [nearPath] ile AYNI klasörde geçici bir
   /// dosyaya yazar; geçici dosyanın yolunu döndürür. Asıl hedefe taşıma işini
   /// çağıran yapar (orijinalin üzerine yazmadan önce dosya tutamaçları kapatılmalı).
@@ -56,6 +60,14 @@ abstract interface class PdfEngine {
 }
 
 /// Kaynak dosya, açıldıktan sonra başka bir uygulama tarafından değiştirildi.
+/// Düzenlenen özgün metin, kaydederken belgede bulunamadı (dosya dışarıda değişmiş).
+class TextEditMismatchException implements Exception {
+  const TextEditMismatchException();
+
+  @override
+  String toString() => 'TextEditMismatchException';
+}
+
 class SourceChangedException implements Exception {
   const SourceChangedException(this.path);
 

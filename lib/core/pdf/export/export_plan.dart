@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/form_field.dart';
 import '../models/page_overlay.dart' show MarkupKind;
+import '../text_lines.dart';
 
 export '../models/page_overlay.dart' show MarkupKind;
 
@@ -178,4 +179,22 @@ final class InvisibleTextOp extends ExportOp {
   const InvisibleTextOp({required this.lines});
 
   final List<InvisibleLineOp> lines;
+}
+
+/// Özgün bir metin satırının yeniden yazılması: [objects] (satır sırasıyla, okunduğu
+/// hâliyle) bulunur, metinleri [originalText] olmalıdır; satır [newText] olur.
+@immutable
+class ReplaceLineOp {
+  const ReplaceLineOp({required this.objects, required this.originalText, required this.newText});
+
+  final List<PdfTextObject> objects;
+  final String originalText;
+  final String newText;
+}
+
+/// Sayfadaki özgün metin satırlarını düzenler (kaydederken diğer içeriklerden önce).
+final class ReplaceTextOp extends ExportOp {
+  const ReplaceTextOp({required this.lines});
+
+  final List<ReplaceLineOp> lines;
 }

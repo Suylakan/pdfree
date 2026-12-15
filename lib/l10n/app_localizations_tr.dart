@@ -727,4 +727,33 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get ocrAllPagesHint => 'Zaten metni olan sayfalar da yeniden okunur';
+
+  @override
+  String get toolEditText => 'Metni düzenle';
+
+  @override
+  String get toolHintEditText => 'Düzenlemek istediğiniz satıra dokunun';
+
+  @override
+  String get editTextLoading => 'Sayfadaki metin okunuyor…';
+
+  @override
+  String get editTextNoText =>
+      'Bu sayfada düzenlenebilir metin yok. Taranmış sayfalar için “Metni tanı (OCR)” kullanın.';
+
+  @override
+  String get editTextNoLine => 'Burada düzenlenebilir bir satır yok';
+
+  @override
+  String get editTextDialogTitle => 'Satırı düzenle';
+
+  @override
+  String get editTextHint => 'Enter: uygula · Esc: vazgeç';
+
+  @override
+  String get saveTextEditMismatch =>
+      'Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.';
+
+  @override
+  String get editTextRestore => 'Özgün metne dön';
 }

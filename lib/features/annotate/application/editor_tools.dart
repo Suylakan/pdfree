@@ -12,7 +12,10 @@ enum EditorTool {
   strikeout,
   ink,
   note,
-  text;
+  text,
+
+  /// Sayfadaki özgün metni satır satır düzenler.
+  editText;
 
   /// Sayfa üzerinde sürükleme hareketini araç mı kullanır (görüntüleyici kaydırması kapanır)?
   bool get capturesDrag => this == highlight || this == underline || this == strikeout || this == ink;
@@ -67,7 +70,7 @@ class ToolSettings {
     EditorTool.strikeout => strikeoutColor,
     EditorTool.ink => inkColor,
     EditorTool.note => noteColor,
-    EditorTool.text || EditorTool.select => textColor,
+    EditorTool.text || EditorTool.select || EditorTool.editText => textColor,
   };
 
   ToolSettings withColor(EditorTool tool, int color) => switch (tool) {
@@ -76,7 +79,7 @@ class ToolSettings {
     EditorTool.strikeout => _copy(strikeoutColor: color),
     EditorTool.ink => _copy(inkColor: color),
     EditorTool.note => _copy(noteColor: color),
-    EditorTool.text || EditorTool.select => _copy(textColor: color),
+    EditorTool.text || EditorTool.select || EditorTool.editText => _copy(textColor: color),
   };
 
   ToolSettings withInkWidth(double width) => _copy(inkWidth: width);

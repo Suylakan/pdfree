@@ -7,6 +7,7 @@ import 'package:pdfree/core/pdf/export/export_plan.dart';
 import 'package:pdfree/core/pdf/models/form_field.dart';
 import 'package:pdfree/core/pdf/models/source_document.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
+import 'package:pdfree/core/pdf/text_lines.dart';
 
 /// PDFium'a dokunmadan [PdfEngine] davranışını taklit eden sahte motor.
 class FakePdfEngine implements PdfEngine {
@@ -83,6 +84,12 @@ class FakePdfEngine implements PdfEngine {
 
   @override
   Future<FormInfo> readForm(String sourceId) async => form;
+
+  /// Sayfa dizini → metin nesneleri (metin düzenleme testleri için).
+  Map<int, List<PdfTextObject>> textObjects = {};
+
+  @override
+  Future<List<PdfTextObject>> readTextObjects(String sourceId, int pageIndex) async => textObjects[pageIndex] ?? const [];
 
   @override
   Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress}) async {
