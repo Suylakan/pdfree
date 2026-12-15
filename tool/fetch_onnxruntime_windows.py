@@ -7,7 +7,7 @@ PDFree bunun yerine nuget.org'daki Microsoft.ML.OnnxRuntime paketini kullanır v
 Kullanım (bir kez, derlemeden önce):
     python tool/fetch_onnxruntime_windows.py
 
-Çıktı: windows/third_party/onnxruntime/{include,lib}  (git'e eklenmez)
+Çıktı: windows/third_party/onnxruntime/{include,lib}, LICENSE, ThirdPartyNotices.txt  (git'e eklenmez)
 """
 
 import hashlib
@@ -49,12 +49,22 @@ def main() -> int:
             target = os.path.join(DEST, 'include', os.path.basename(name))
         elif low.startswith('runtimes/win-x64/native/') and (low.endswith('.dll') or low.endswith('.lib')):
             target = os.path.join(DEST, 'lib', os.path.basename(name))
+        elif low in ('license', 'license.txt', 'thirdpartynotices.txt'):
+            # Lisans ve üçüncü taraf bildirimleri (uygulamadaki "Lisanslar" sayfası için)
+            target = os.path.join(DEST, os.path.basename(name))
         else:
             continue
         with open(target, 'wb') as out:
             out.write(pkg.read(name))
         copied += 1
     print(f'{copied} dosya → {DEST}')
+    # Bildirimler uygulamaya da gömülür (tüm platformlarda aynı ONNX Runtime kullanılır).
+    notices = os.path.join(DEST, 'ThirdPartyNotices.txt')
+    if os.path.exists(notices):
+        target = os.path.join(ROOT, 'assets', 'licenses', 'onnxruntime_third_party_notices.txt')
+        with open(notices, 'rb') as src, open(target, 'wb') as out:
+            out.write(src.read())
+        print(f'Bildirimler → {target}')
     for need in ('include/onnxruntime_cxx_api.h', 'lib/onnxruntime.lib', 'lib/onnxruntime.dll'):
         if not os.path.exists(os.path.join(DEST, need)):
             print(f'HATA: {need} bulunamadı', file=sys.stderr)
