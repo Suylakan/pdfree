@@ -6,6 +6,7 @@ import '../../../core/pdf/export/export_plan.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/pdf_engine.dart';
 import '../../document/application/export_plan_builder.dart';
+import '../../../core/utils/jpeg_metadata.dart';
 import '../../insert/presentation/insert_flow.dart';
 import '../domain/convert_layout.dart';
 
@@ -35,11 +36,18 @@ Future<ConvertPageAsset> prepareConvertAsset(Uint8List bytes, {int quarterTurns 
     // Ham JPEG'in (döndürülmemiş) boyutu.
     final raw = exifTurns.isOdd ? upright.flipped : upright;
     return (
-      asset: ImageAsset(bytes: bytes, isJpeg: true, pixelWidth: raw.width.round(), pixelHeight: raw.height.round()),
+      // Konum (GPS) gibi kişisel üst veriler atılır; resim verisi aynen kalır.
+      asset: ImageAsset(
+        bytes: stripJpegMetadata(bytes),
+        isJpeg: true,
+        pixelWidth: raw.width.round(),
+        pixelHeight: raw.height.round(),
+      ),
       quarterTurns: (exifTurns + quarterTurns) & 3,
     );
   }
-  return (asset: await prepareImageAsset(bytes), quarterTurns: quarterTurns & 3);
+  // iPhone (HEIC) vb. fotoğraflar JPEG olur: ham piksel tutulmaz, bellek ve PDF küçük kalır.
+  return (asset: await prepareImageAsset(bytes, photoAsJpeg: true), quarterTurns: quarterTurns & 3);
 }
 
 /// Resmin dik (EXIF yönü uygulanmış) boyutu; yalnızca başlık okunur, resim çözülmez.

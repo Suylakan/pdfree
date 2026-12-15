@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/files/file_picker_service.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/utils/ids.dart';
+import '../../insert/presentation/insert_flow.dart';
 import '../../scan/application/scan_processing.dart';
 import '../domain/convert_item.dart';
 import '../domain/convert_layout.dart';
@@ -182,7 +184,7 @@ class ConvertController extends Notifier<ConvertState> {
   Future<ScanSource> sourceFor(String path) {
     final cached = _sourceCache;
     if (cached != null && cached.path == path) return cached.source;
-    final future = File(path).readAsBytes().then(ScanSource.decode);
+    final future = File(path).readAsBytes().then(_decodeScanSource);
     _sourceCache = (path: path, source: future);
     // Hata önbellekte kalmasın.
     unawaited(
@@ -194,6 +196,17 @@ class ConvertController extends Notifier<ConvertState> {
       ),
     );
     return future;
+  }
+
+  /// Kırpma düzenleyicisi için çözer. package:image'ın açamadığı biçimler (iPhone HEIC,
+  /// AVIF…) önce Flutter'ın (platformun) çözücüsüyle dik JPEG'e çevrilir.
+  static Future<ScanSource> _decodeScanSource(Uint8List bytes) async {
+    try {
+      return await ScanSource.decode(bytes);
+    } on FormatException {
+      final asset = await prepareImageAsset(bytes, photoAsJpeg: true);
+      return ScanSource.decode(asset.bytes);
+    }
   }
 
   /// Önbellekteki kaynağı bırakır (ör. kamera çekimi iptal edildi).

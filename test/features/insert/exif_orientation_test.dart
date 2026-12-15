@@ -90,8 +90,8 @@ void main() {
       expect(readJpegExifOrientation(_jpeg(tiff: _tiff(3, littleEndian: false), xmpFirst: true)), 3);
     });
 
-    test('standart dışı LONG türü de okunur', () {
-      expect(readJpegExifOrientation(_jpeg(tiff: _tiff(5, littleEndian: true, type: 4))), 5);
+    test('standart dışı LONG türü döndürme sayılmaz (Flutter da uygulamaz; küçük resim ile PDF aynı kalsın)', () {
+      expect(readJpegExifOrientation(_jpeg(tiff: _tiff(5, littleEndian: true, type: 4))), 1);
     });
 
     test('EXIF yok, JPEG değil, boş veri ya da SOS sonrası Exif → 1', () {
@@ -125,11 +125,15 @@ void main() {
   });
 
   group('prepareImageAsset', () {
-    test('EXIF yönü olmayan JPEG olduğu gibi gömülür', () async {
+    test('EXIF yönü olmayan JPEG yeniden sıkıştırılmadan gömülür (yalnızca üst veri atılır)', () async {
       final bytes = _photo();
       final asset = await prepareImageAsset(bytes);
       expect(asset.isJpeg, isTrue);
-      expect(asset.bytes, same(bytes));
+      // Resim verisi (SOS'tan EOI'ye) aynen korunur.
+      final sos = String.fromCharCodes(bytes).indexOf(String.fromCharCodes([0xFF, 0xDA]));
+      final tail = bytes.sublist(sos);
+      final out = asset.bytes;
+      expect(out.sublist(out.length - tail.length), tail);
       expect((asset.pixelWidth, asset.pixelHeight), (16, 8));
     });
 

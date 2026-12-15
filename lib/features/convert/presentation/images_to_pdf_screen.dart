@@ -104,7 +104,8 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen> {
         return;
       }
       if (shot == null || !mounted) return;
-      final path = shot.path;
+      final path = await _keepPrivately(shot.path);
+      if (!mounted) return;
       final result = await showScanEditor(context, source: _controller.sourceFor(path), offerScanNext: true);
       if (!mounted) return;
       if (result == null) {
@@ -122,6 +123,42 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen> {
       );
       if (!result.scanNext) return;
     }
+  }
+
+  /// Bu ekranın çekimleri için özel klasör (adı "pdfree-" ile başlar: uygulama çökerse
+  /// bir sonraki açılışta temizlenir; belge fotoğrafları önbellekte unutulmaz).
+  Directory? _scanDir;
+
+  Future<String> _keepPrivately(String path) async {
+    try {
+      final dir = _scanDir ??= await Directory.systemTemp.createTemp('pdfree-scan-');
+      final target = p.join(dir.path, p.basename(path));
+      try {
+        return (await File(path).rename(target)).path;
+      } on FileSystemException {
+        final copy = await File(path).copy(target);
+        await File(path).delete();
+        return copy.path;
+      }
+    } on FileSystemException {
+      return path; // taşınamazsa olduğu yerde kullanılır
+    }
+  }
+
+  @override
+  void dispose() {
+    final dir = _scanDir;
+    if (dir != null) {
+      // Sayfa dosyalarını denetleyici siler; boşalan klasör de kaldırılır (biraz sonra).
+      Future<void>.delayed(const Duration(seconds: 2), () async {
+        try {
+          if (await dir.exists() && await dir.list().isEmpty) await dir.delete();
+        } on FileSystemException {
+          // Önemli değil: açılışta temizlenir.
+        }
+      });
+    }
+    super.dispose();
   }
 
   // ---------------------------------------------------------------- Sayfa işlemleri

@@ -1,15 +1,18 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../core/pdf/models/page_geometry.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/utils/ids.dart';
+import '../../../core/utils/jpeg_metadata.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../annotate/application/editor_tools.dart';
 import '../../document/application/document_controller.dart';
@@ -82,26 +85,33 @@ Future<void> insertSignature(
 /// EXIF yön etiketi taşıyan JPEG (telefon fotoğrafları) da PNG'ye çevrilir:
 /// Flutter çözerken resmi EXIF'e göre döndürür, ama PDF görüntüleyiciler EXIF'i
 /// yok sayar; ham JPEG gömülseydi kaydedilen dosyada yan/ters ve basık görünürdü.
-Future<ImageAsset> prepareImageAsset(Uint8List bytes) async {
+Future<ImageAsset> prepareImageAsset(Uint8List bytes, {bool photoAsJpeg = false}) async {
   final isJpeg = _isJpeg(bytes);
-  final descriptorCodec = await ui.instantiateImageCodec(bytes);
-  final frame = await descriptorCodec.getNextFrame();
+  // Boyut yalnızca başlıktan okunur (resmi tam çözmek gereksiz bellek harcar).
   // Boyutlar EXIF yönü uygulanmış (ekranda görünen) hâldir.
-  final width = frame.image.width;
-  final height = frame.image.height;
-  frame.image.dispose();
-  descriptorCodec.dispose();
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final int width;
+  final int height;
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    width = descriptor.width;
+    height = descriptor.height;
+    descriptor.dispose();
+  } finally {
+    buffer.dispose();
+  }
 
   if (isJpeg && readJpegExifOrientation(bytes) == 1) {
-    return ImageAsset(bytes: bytes, isJpeg: true, pixelWidth: width, pixelHeight: height);
+    // Kalite kaybı yok; yalnızca konum (GPS) gibi kişisel üst veriler atılır.
+    return ImageAsset(bytes: stripJpegMetadata(bytes), isJpeg: true, pixelWidth: width, pixelHeight: height);
   }
 
   final longest = width > height ? width : height;
   if (longest <= _maxImageSide && _isPng(bytes)) {
     return ImageAsset(bytes: bytes, isJpeg: false, pixelWidth: width, pixelHeight: height);
   }
-  // Büyük, PNG olmayan (WebP, GIF, BMP…) ya da EXIF ile döndürülmüş JPEG resmi,
-  // dik çözülmüş pikselleriyle PNG olarak yeniden kodla.
+  // Büyük, PNG olmayan (HEIC, WebP, GIF, BMP…) ya da EXIF ile döndürülmüş JPEG resmi
+  // dik çözülmüş pikselleriyle yeniden kodlanır.
   final scale = longest > _maxImageSide ? _maxImageSide / longest : 1.0;
   final codec = await ui.instantiateImageCodec(
     bytes,
@@ -110,16 +120,36 @@ Future<ImageAsset> prepareImageAsset(Uint8List bytes) async {
   );
   final resized = (await codec.getNextFrame()).image;
   codec.dispose();
-  final png = await resized.toByteData(format: ui.ImageByteFormat.png);
-  final asset = ImageAsset(
-    bytes: png!.buffer.asUint8List(),
-    isJpeg: false,
-    pixelWidth: resized.width,
-    pixelHeight: resized.height,
-  );
-  resized.dispose();
-  return asset;
+  try {
+    // Fotoğraf (PNG / GIF değil) ve saydamlık yoksa JPEG: bellekte ve PDF'te çok daha küçük
+    // (ham piksel yerine birkaç yüz KB). Ekran görüntüsü gibi PNG'ler kayıpsız kalır.
+    if (photoAsJpeg && !_isPng(bytes) && !_isGif(bytes)) {
+      final rgba = await resized.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+      if (rgba != null) {
+        final w = resized.width;
+        final h = resized.height;
+        final pixels = rgba.buffer.asUint8List();
+        final jpeg = await Isolate.run(() => encodeOpaqueJpeg(pixels, w, h));
+        if (jpeg != null) return ImageAsset(bytes: jpeg, isJpeg: true, pixelWidth: w, pixelHeight: h);
+      }
+    }
+    final png = await resized.toByteData(format: ui.ImageByteFormat.png);
+    return ImageAsset(bytes: png!.buffer.asUint8List(), isJpeg: false, pixelWidth: resized.width, pixelHeight: resized.height);
+  } finally {
+    resized.dispose();
+  }
 }
+
+/// RGBA pikselleri JPEG'e (kalite 90) çevirir; saydam piksel varsa `null` (PNG kalmalı).
+Uint8List? encodeOpaqueJpeg(Uint8List rgba, int width, int height) {
+  for (var i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] != 255) return null;
+  }
+  final image = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer, numChannels: 4);
+  return img.encodeJpg(image, quality: 90);
+}
+
+bool _isGif(Uint8List b) => b.length > 3 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46;
 
 bool _isPng(Uint8List b) => b.length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
 
@@ -186,7 +216,8 @@ int? _tiffOrientation(ByteData data, int tiff, int end) {
     if (data.getUint16(entry, endian) != 0x0112) continue;
     final value = switch (data.getUint16(entry + 2, endian)) {
       3 => data.getUint16(entry + 8, endian), // SHORT (standart)
-      4 => data.getUint32(entry + 8, endian), // LONG (standart dışı ama görülür)
+      // LONG (standart dışı): Flutter (Skia) bunu uygulamadığı için küçük resim ve PDF
+      // tutarlı kalsın diye döndürme sayılmaz.
       _ => 1,
     };
     return value >= 1 && value <= 8 ? value : 1;

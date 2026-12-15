@@ -1,6 +1,26 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
+
+/// Android'de kamera uygulaması açıkken sistem PDFree'yi kapattıysa, dönen çekim
+/// "kayıp veri" olarak bekler: belge fotoğrafı önbellekte kalmasın diye silinir.
+Future<void> discardLostCameraCaptures() async {
+  if (kIsWeb || !Platform.isAndroid) return;
+  try {
+    final lost = await ImagePicker().retrieveLostData();
+    for (final file in lost.files ?? const <XFile>[]) {
+      try {
+        await File(file.path).delete();
+      } on FileSystemException {
+        // Zaten yok.
+      }
+    }
+  } catch (_) {
+    // Eklenti yoksa ya da hata: temizlik isteğe bağlı.
+  }
+}
 
 /// Uygulama kapanmadan (çökme, sistemin uygulamayı öldürmesi) yarıda kalan işlerin
 /// geçici klasörlerini siler. Bunlarda şifresi çözülmüş PDF kopyaları ve sayfa resimleri

@@ -19,6 +19,7 @@ Future<void> main() async {
 
   // Önceki çalıştırmadan yarıda kalmış geçici klasörleri arka planda temizle.
   unawaited(cleanStaleTempDirs());
+  unawaited(discardLostCameraCaptures());
 
   runApp(const ProviderScope(child: PdfreeApp()));
 }
