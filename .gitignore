@@ -49,3 +49,6 @@ app.*.map.json
 
 # Claude Code geçici çalışma ağaçları
 .claude/worktrees/
+
+# ONNX Runtime (Windows) — tool/fetch_onnxruntime_windows.py ile indirilir
+windows/third_party/onnxruntime/
