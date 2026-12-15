@@ -110,6 +110,46 @@ void main() {
     expect(raw(path), isNot(contains('SECRETIMAGE')));
   });
 
+  test('renk uzayları (DefaultRGB vb.) asla budanmaz', () {
+    final objects = fixture()
+      ..[10] = '<< /XObject << /ImA 11 0 R /ImB 12 0 R >> /Font << /F1 13 0 R /F2 14 0 R >> '
+          '/ColorSpace << /DefaultRGB [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] /CS9 [/CalGray << /WhitePoint [0.9505 1 1.089] >>] >> >>';
+    final (pdf, _) = rewrite(objects);
+    final cs = (pdf.doc.getObject(10)! as PdfDict)['ColorSpace']! as PdfDict;
+    expect(cs.keys, containsAll(['DefaultRGB', 'CS9']));
+    expect(pdf.doc.getObject(12), isNull, reason: 'silinen sayfanın resmi yine gider');
+  });
+
+  test('kendi kaynağı olmayan görünüm (/AP) akışı sayfanın kaynaklarını kullanır', () {
+    final objects = fixture(pageContent: '0 g 0 0 1 1 re f')
+      ..[3] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources 10 0 R /Annots [30 0 R] >>'
+      ..[30] = '<< /Type /Annot /Subtype /Stamp /Rect [0 0 100 100] /P 3 0 R /AP << /N 31 0 R >> >>'
+      ..[31] = stream('q 100 0 0 100 0 0 cm /ImA Do Q', extra: '/Type /XObject /Subtype /Form /BBox [0 0 100 100]');
+    final (pdf, _) = rewrite(objects);
+    expect(pdf.doc.getObject(11), isNotNull, reason: 'görünüm akışının kullandığı resim');
+    expect(pdf.doc.getObject(12), isNull);
+  });
+
+  test('kendi kaynağında kategorisi olmayan form sayfanın kaynağına döner', () {
+    final objects = fixture(pageContent: '/Fm0 Do')
+      ..[10] = '<< /XObject << /Fm0 20 0 R /ImA 11 0 R /ImB 12 0 R >> >>'
+      ..[20] = stream('q 100 0 0 100 0 0 cm /ImA Do Q', extra: '/Type /XObject /Subtype /Form /BBox [0 0 400 400] /Resources << /ProcSet [/PDF] >>');
+    final (pdf, _) = rewrite(objects);
+    expect(pdf.doc.getObject(11), isNotNull, reason: 'formun sayfadan kullandığı resim');
+    expect(pdf.doc.getObject(12), isNull);
+  });
+
+  test('sayfası bilinmeyen, kaynaksız görünüm akışı varsa hiçbir şey budanmaz', () {
+    final objects = fixture()
+      ..[1] = '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [30 0 R] >> >>'
+      ..[3] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources 10 0 R /Annots [30 0 R] >>'
+      ..[30] = '<< /Type /Annot /Subtype /Popup /Rect [0 0 10 10] /Parent 32 0 R /AP << /N 31 0 R >> >>'
+      ..[31] = stream('/ImB Do', extra: '/Type /XObject /Subtype /Form /BBox [0 0 10 10]');
+    // 30 sayfanın /Annots'unda; ama /P yok — yine de sayfa /Annots'tan bilinir, ImB korunur.
+    final (pdf, _) = rewrite(objects);
+    expect(pdf.doc.getObject(12), isNotNull);
+  });
+
   group('içerik tarayıcı', () {
     ContentUsage scan(String content) {
       final usage = ContentUsage();

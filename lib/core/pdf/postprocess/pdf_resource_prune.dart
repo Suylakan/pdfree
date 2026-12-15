@@ -24,8 +24,10 @@ class ResourcePruner {
 
   PdfInputDocument get doc => gc.doc;
 
-  /// Budanabilecek kategoriler (/ProcSet asla).
-  static const categories = ['XObject', 'Font', 'ExtGState', 'Shading', 'Pattern', 'ColorSpace', 'Properties'];
+  /// Budanabilecek kategoriler. /ProcSet ve /ColorSpace asla: /DefaultRGB, /DefaultGray,
+  /// /DefaultCMYK içerikte adıyla geçmeden örtük uygulanır (silinirse renkler kayar,
+  /// PDF/A bozulur); renk uzayları zaten küçüktür.
+  static const categories = ['XObject', 'Font', 'ExtGState', 'Shading', 'Pattern', 'Properties'];
 
   /// Çözülmüş içerik akışı için üst sınır (bellek).
   static const _maxContentBytes = 256 * 1024 * 1024;
@@ -40,6 +42,15 @@ class ResourcePruner {
   /// Budanan ad sayısı (test ve bilgi için).
   int removedNames = 0;
 
+  /// Sayfa → etkin kaynak sözlüğü (görünüm akışlarının geri dönüş kaynağı).
+  final Map<int, _Res?> _pageRes = {};
+
+  /// Açıklama → bulunduğu canlı sayfa.
+  final Map<int, int> _annotPage = {};
+
+  /// Kaynak çözümü belirsiz bir kullanım görüldü: hiçbir şey budanmaz (güvenli taraf).
+  bool _abort = false;
+
   /// Bir şey budandıysa `true` (ulaşılabilirlik yeniden hesaplanmalı).
   bool run() {
     final referrers = _buildReferrers();
@@ -47,8 +58,15 @@ class ResourcePruner {
       _analyzePage(page);
     }
     for (final annot in gc.liveAnnots) {
-      _analyzeAnnot(annot);
+      var page = _annotPage[annot];
+      if (page == null) {
+        // /Annots'ta olmayan canlı açıklama (ör. açılır not): /P'si canlı sayfaysa o.
+        final pRef = doc.resolveDict(PdfRef(annot, doc.genOf(annot)))?['P'];
+        if (pRef is PdfRef && gc.livePages.contains(pRef.num)) page = pRef.num;
+      }
+      _analyzeAnnot(annot, page);
     }
+    if (_abort) return false;
     return _prune(referrers);
   }
 
@@ -109,6 +127,13 @@ class ResourcePruner {
       _contexts.add(holder);
       node = doc.resolveDict(parent);
     }
+    _pageRes[num] = res;
+    final annots = doc.resolve(page['Annots']);
+    if (annots is List) {
+      for (final a in annots) {
+        if (a is PdfRef) _annotPage[a.num] ??= num;
+      }
+    }
     final contents = doc.resolve(page['Contents']);
     final streams = <PdfStream>[
       if (contents is PdfStream) contents,
@@ -116,50 +141,61 @@ class ResourcePruner {
         for (final c in contents)
           if (doc.resolve(c) case final PdfStream s) s,
     ];
-    _scanAndFollow(streams, res, 0);
+    _scanAndFollow(streams, res, res, 0, pageKnown: true);
   }
 
-  void _analyzeAnnot(int num) {
+  /// Görünüm (/AP) akışları: PDFium bunları sayfanın kaynaklarıyla birlikte kurar; kendi
+  /// /Resources'u olmayan ya da bir kategorisi eksik görünüm, sayfanınkini kullanır.
+  void _analyzeAnnot(int num, int? page) {
     final annot = doc.resolveDict(PdfRef(num, doc.genOf(num)));
     final ap = doc.resolveDict(annot?['AP']);
     if (ap == null) return;
+    final pageKnown = page != null;
+    final pageRes = page == null ? null : _pageRes[page];
+    void form(PdfRef ref) => _analyzeForm(ref, null, pageRes, 0, pageKnown: pageKnown);
     for (final key in const ['N', 'R', 'D']) {
       final value = ap[key];
       if (value is PdfRef) {
         if (doc.getObject(value.num) is PdfStream) {
-          _analyzeForm(value, null, 0);
+          form(value);
         } else {
           // Durum sözlüğü: /Yes, /Off … → akışlar
           final states = doc.resolveDict(value);
           for (final v in states?.entries.values ?? const <Object>[]) {
-            if (v is PdfRef) _analyzeForm(v, null, 0);
+            if (v is PdfRef) form(v);
           }
         }
       } else if (value is PdfDict) {
         for (final v in value.entries.values) {
-          if (v is PdfRef) _analyzeForm(v, null, 0);
+          if (v is PdfRef) form(v);
         }
       }
     }
   }
 
-  void _analyzeForm(PdfRef ref, _Res? parentRes, int depth) {
+  /// [pageRes]: içinde bulunulan sayfanın kaynakları; [pageKnown] `false` ise sayfa
+  /// bilinmiyor (geri dönüş gerekirse budama tamamen iptal edilir).
+  void _analyzeForm(PdfRef ref, _Res? parentRes, _Res? pageRes, int depth, {required bool pageKnown}) {
     if (depth > 32) {
       parentRes?.unsafe = true;
+      pageRes?.unsafe = true;
       return;
     }
     final stream = doc.getObject(ref.num);
     if (stream is! PdfStream) return;
     final ownResources = stream.dict.containsKey('Resources');
-    // Kendi kaynağı olmayan form, onu çağıranın kaynaklarını kullanır (eski PDF'ler).
-    final key = ownResources ? '${ref.num}' : '${ref.num}@${identityHashCode(parentRes)}';
+    // Kendi kaynağı olmayan form, onu çağıranın (yoksa sayfanın) kaynaklarını kullanır.
+    final fallback = parentRes ?? pageRes;
+    final key = ownResources
+        ? '${ref.num}@${identityHashCode(pageRes)}'
+        : '${ref.num}@${identityHashCode(fallback)}@${identityHashCode(pageRes)}';
     if (!_analyzedForms.add(key)) return;
     _contexts.add(ref.num);
-    final res = ownResources ? _resFor(stream.dict['Resources'], ref.num) : parentRes;
-    _scanAndFollow([stream], res, depth);
+    final res = ownResources ? _resFor(stream.dict['Resources'], ref.num) : fallback;
+    _scanAndFollow([stream], res, pageRes, depth, pageKnown: pageKnown);
   }
 
-  void _scanAndFollow(List<PdfStream> streams, _Res? res, int depth) {
+  void _scanAndFollow(List<PdfStream> streams, _Res? res, _Res? pageRes, int depth, {required bool pageKnown}) {
     final used = ContentUsage();
     try {
       // Belirteçler akışlar arasında bölünebilir: hepsi tek içerik gibi taranır.
@@ -175,17 +211,42 @@ class ResourcePruner {
       scanContentStream(joined, used);
     } catch (_) {
       res?.unsafe = true;
+      pageRes?.unsafe = true;
+      if (res == null && pageRes == null && !pageKnown) _abort = true;
       return;
     }
-    if (res == null) return;
-    for (final category in used.names.keys) {
-      res.used.putIfAbsent(category, () => {}).addAll(used.of(category));
+    if (used.names.isEmpty) return;
+    if (res == null) {
+      // Kaynaksız akış ad kullanıyor: sayfa bilinmiyorsa nereden çözüleceği belirsiz.
+      if (!pageKnown) _abort = true;
+      return;
     }
-    _follow(used, res, depth);
+    // Bir kategorinin alt sözlüğü bu kaynakta hiç yoksa PDFium sayfanınkine bakar:
+    // o adlar sayfa kaynaklarında "kullanılmış" sayılır.
+    final fallback = ContentUsage();
+    for (final category in used.names.keys) {
+      if (identical(res, pageRes) || doc.resolveDict(res.dict[category]) != null) {
+        res.used.putIfAbsent(category, () => {}).addAll(used.of(category));
+      } else {
+        for (final name in used.of(category)) {
+          fallback.add(category, name);
+        }
+      }
+    }
+    _follow(used, res, pageRes, depth, pageKnown: pageKnown);
+    if (fallback.names.isEmpty) return;
+    if (pageRes == null) {
+      if (!pageKnown) _abort = true;
+      return;
+    }
+    for (final category in fallback.names.keys) {
+      pageRes.used.putIfAbsent(category, () => {}).addAll(fallback.of(category));
+    }
+    _follow(fallback, pageRes, pageRes, depth, pageKnown: pageKnown);
   }
 
   /// Kullanılan formları / desenleri tarar; Type3 fontu ve yumuşak maske grubu güvensizdir.
-  void _follow(ContentUsage used, _Res res, int depth) {
+  void _follow(ContentUsage used, _Res res, _Res? pageRes, int depth, {required bool pageKnown}) {
     PdfDict? sub(String category) => doc.resolveDict(res.dict[category]);
 
     final xobjects = sub('XObject');
@@ -193,12 +254,16 @@ class ResourcePruner {
       final ref = xobjects?[name];
       if (ref is! PdfRef) continue;
       final xo = doc.getObject(ref.num);
-      if (xo is PdfStream && xo.dict.nameOf('Subtype') == 'Form') _analyzeForm(ref, res, depth + 1);
+      if (xo is PdfStream && xo.dict.nameOf('Subtype') == 'Form') {
+        _analyzeForm(ref, res, pageRes, depth + 1, pageKnown: pageKnown);
+      }
     }
     final patterns = sub('Pattern');
     for (final name in used.of('Pattern')) {
       final ref = patterns?[name];
-      if (ref is PdfRef && doc.getObject(ref.num) is PdfStream) _analyzeForm(ref, res, depth + 1);
+      if (ref is PdfRef && doc.getObject(ref.num) is PdfStream) {
+        _analyzeForm(ref, res, pageRes, depth + 1, pageKnown: pageKnown);
+      }
     }
     final fonts = sub('Font');
     for (final name in used.of('Font')) {
@@ -206,6 +271,7 @@ class ResourcePruner {
       if (font?.nameOf('Subtype') == 'Type3') {
         // Glif yordamları bu sözlükteki adları da kullanabilir: taranmadığı için dokunma.
         res.unsafe = true;
+        pageRes?.unsafe = true;
         final own = _resFor(font!['Resources'], -1);
         own?.unsafe = true;
       }
@@ -214,7 +280,10 @@ class ResourcePruner {
     for (final name in used.of('ExtGState')) {
       final gs = doc.resolveDict(states?[name]);
       final smask = doc.resolve(gs?['SMask']);
-      if (smask is PdfDict) res.unsafe = true; // grup formu taranmıyor
+      if (smask is PdfDict) {
+        res.unsafe = true; // grup formu taranmıyor
+        pageRes?.unsafe = true;
+      }
     }
   }
 
