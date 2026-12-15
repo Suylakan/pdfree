@@ -34,19 +34,26 @@ enum ConvertMargin {
 /// Sayfa düzeni seçenekleri. Varsayılan: A4, kenar boşluğu yok.
 @immutable
 class ConvertOptions {
-  const ConvertOptions({this.pageSize = ConvertPageSize.a4, this.margin = ConvertMargin.none});
+  const ConvertOptions({this.pageSize = ConvertPageSize.a4, this.margin = ConvertMargin.none, this.recognizeText = true});
 
   final ConvertPageSize pageSize;
   final ConvertMargin margin;
 
-  ConvertOptions copyWith({ConvertPageSize? pageSize, ConvertMargin? margin}) =>
-      ConvertOptions(pageSize: pageSize ?? this.pageSize, margin: margin ?? this.margin);
+  /// Oluşturduktan sonra metin tanınsın mı? (Aranabilir / kopyalanabilir PDF.)
+  final bool recognizeText;
+
+  ConvertOptions copyWith({ConvertPageSize? pageSize, ConvertMargin? margin, bool? recognizeText}) => ConvertOptions(
+    pageSize: pageSize ?? this.pageSize,
+    margin: margin ?? this.margin,
+    recognizeText: recognizeText ?? this.recognizeText,
+  );
 
   @override
-  bool operator ==(Object other) => other is ConvertOptions && other.pageSize == pageSize && other.margin == margin;
+  bool operator ==(Object other) =>
+      other is ConvertOptions && other.pageSize == pageSize && other.margin == margin && other.recognizeText == recognizeText;
 
   @override
-  int get hashCode => Object.hash(pageSize, margin);
+  int get hashCode => Object.hash(pageSize, margin, recognizeText);
 }
 
 /// Tek sayfanın düzeni: sayfa boyutu ve resmin sayfadaki kutusu (sol-üst orijinli, punto).

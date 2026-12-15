@@ -640,4 +640,90 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get saveSourceChanged =>
       'The file was changed by another app while open. It was not saved, to avoid writing a corrupted file; close and reopen the document.';
+
+  @override
+  String get ocrAction => 'Recognize text (OCR)';
+
+  @override
+  String get ocrTitle => 'Recognize text';
+
+  @override
+  String get ocrHint =>
+      'Text on scanned pages is read on your device; after saving, the document can be searched and copied.';
+
+  @override
+  String get ocrPagesWithoutText => 'Pages without text';
+
+  @override
+  String ocrCurrentPage(int page) {
+    return 'Current page ($page)';
+  }
+
+  @override
+  String ocrAllPages(int count) {
+    return 'All pages ($count)';
+  }
+
+  @override
+  String get ocrRun => 'Recognize';
+
+  @override
+  String get ocrPreparing => 'Checking pages…';
+
+  @override
+  String ocrProgress(int done, int total) {
+    return 'Reading page $done/$total…';
+  }
+
+  @override
+  String ocrDone(int pages, int lines) {
+    return 'Recognized $lines lines on $pages pages. It becomes searchable when you save.';
+  }
+
+  @override
+  String get ocrNothing => 'No text was found.';
+
+  @override
+  String get ocrAllHaveText => 'All pages already have selectable text.';
+
+  @override
+  String get ocrFailed => 'Couldn\'t recognize text';
+
+  @override
+  String get ocrShowText => 'Show text';
+
+  @override
+  String get ocrTextTitle => 'Document text';
+
+  @override
+  String ocrPageHeader(int page) {
+    return '— Page $page —';
+  }
+
+  @override
+  String get ocrCopy => 'Copy all';
+
+  @override
+  String get ocrCopied => 'Text copied to clipboard';
+
+  @override
+  String get convertOcr => 'Recognize text (searchable PDF)';
+
+  @override
+  String get documentTextAction => 'Show and copy text';
+
+  @override
+  String get documentTextLoading => 'Preparing text…';
+
+  @override
+  String get documentTextEmpty =>
+      'The document has no selectable text. Use “Recognize text (OCR)” to read it.';
+
+  @override
+  String get documentTextTruncated =>
+      'Showing the beginning of the text; “Copy all” copies everything.';
+
+  @override
+  String get ocrAllPagesHint =>
+      'Pages that already have text are read again too';
 }

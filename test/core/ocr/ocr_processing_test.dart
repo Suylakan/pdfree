@@ -135,5 +135,22 @@ void main() {
       expect(normalizeTurkishOcr('GÍRÍŞ YAPILMAZ'), 'GİRİŞ YAPILMAZ');
       expect(normalizeTurkishOcr('Árbol, día'), 'Árbol, día');
     });
+
+    test('büyük harfli kelimedeki küçük i düzeltilir; sayfa Türkçeyse tek başına satır da', () {
+      expect(normalizeTurkishOcr('GiRİŞ YAPILMAZ'), 'GİRİŞ YAPILMAZ');
+      expect(normalizeTurkishOcr('iZMiR İLi'), 'İZMİR İLİ');
+      expect(normalizeTurkishOcr('YAPıLMAZ'), 'YAPILMAZ');
+      // Türkçe değilse noktasız büyük I
+      expect(normalizeTurkishOcr('PiNK FLOYD'), 'PINK FLOYD');
+      expect(normalizeTurkishOcr('MíO'), 'MÍO');
+      // Karışık yazımlı kelimeler korunur
+      expect(normalizeTurkishOcr('iPhone ve Ali'), 'iPhone ve Ali');
+      expect(normalizeTurkishOcr('Ai'), 'Ai');
+      // Tek satır Türkçe ipucu içermiyor ama sayfa Türkçe
+      expect(looksTurkish(['DÍLEKÇE', 'Öğrenci İşleri']), isTrue);
+      expect(looksTurkish(['INÍCIO DA AÇÃO']), isFalse);
+      expect(normalizeTurkishOcr('DÍLEKÇE', turkish: true), 'DİLEKÇE');
+      expect(normalizeTurkishOcr('DÍLEKÇE', turkish: false), 'DÍLEKÇE');
+    });
   });
 }

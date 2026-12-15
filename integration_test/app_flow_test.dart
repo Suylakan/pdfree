@@ -32,6 +32,16 @@ void main() {
     }
   }
 
+  /// Ctrl+[key]. Test penceresi arka plana düşerse Flutter masaüstünde klavye odağını
+  /// askıya alır (kısayollar kaybolur); önce uygulamayı "ön planda" bildirip odağı geri yükle.
+  Future<void> ctrl(WidgetTester tester, LogicalKeyboardKey key) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(key);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }
+
   testWidgets('aç → çiz → geri al → sayfa döndür → metin ekle → üzerine kaydet', (tester) async {
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_');
@@ -60,9 +70,7 @@ void main() {
     expect(state().isDirty, isTrue);
 
     // Ctrl+Z ile geri al
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await ctrl(tester, LogicalKeyboardKey.keyZ);
     await settle(tester, 5);
     expect(overlayCount(), 0, reason: 'Ctrl+Z çizimi geri almalı');
 
@@ -169,14 +177,10 @@ void main() {
     expect(state().session!.formValues['onay'], yes);
 
     // Ctrl+Z kutuyu geri alır, Ctrl+Y yineler
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await ctrl(tester, LogicalKeyboardKey.keyZ);
     await settle(tester, 5);
     expect(state().session!.formValues['onay'], isNull);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await ctrl(tester, LogicalKeyboardKey.keyY);
     await settle(tester, 5);
     expect(state().session!.formValues['onay'], yes);
 
@@ -204,7 +208,13 @@ void main() {
     final paths = <String>[];
     for (final (i, size) in [(1, (600, 400)), (2, (300, 500))]) {
       final file = File('${dir.path}/foto$i.jpg');
-      await file.writeAsBytes(img.encodeJpg(img.Image(width: size.$1, height: size.$2)..clear(img.ColorRgb8(40 * i, 120, 200))));
+      final image = img.Image(width: size.$1, height: size.$2)..clear(img.ColorRgb8(40 * i, 120, 200));
+      if (i == 1) {
+        // Üzerinde yazı olan "fotoğraf": oluşturduktan sonra metin otomatik tanınmalı.
+        image.clear(img.ColorRgb8(255, 255, 255));
+        img.drawString(image, 'PDFREE 2026', font: img.arial48, x: 40, y: 160, color: img.ColorRgb8(0, 0, 0));
+      }
+      await file.writeAsBytes(img.encodeJpg(image, quality: 95));
       paths.add(file.path);
     }
 
@@ -237,6 +247,15 @@ void main() {
     expect(state().isDirty, isTrue, reason: 'adsız belge kaydedilene kadar değişmiş sayılır');
     expect(state().session!.pageCount, 2);
     expect(state().session!.primary.fileName, startsWith('Resimlerden PDF '));
+
+    // Metin otomatik tanındı (aranabilir PDF seçeneği varsayılan olarak açık).
+    for (var i = 0; i < 300 && !state().session!.pages.first.overlays.any((o) => o is OcrTextOverlay); i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await settle(tester, 10);
+    final ocr = state().session!.pages.first.overlays.whereType<OcrTextOverlay>().single;
+    expect(ocr.lines.map((l) => l.text).join(' '), contains('PDFREE 2026'));
+    expect(state().session!.pages.last.overlays, isEmpty, reason: 'düz renkli sayfada metin yok');
 
     // Oluşturulan PDF: iki sayfa da yatay A4 (ikincisi dikey resim + 90°).
     final doc = await PdfDocument.openFile(state().session!.primary.path);

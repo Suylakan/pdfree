@@ -13,6 +13,7 @@ import '../../../core/history/undo_history.dart';
 import '../../../core/pdf/export/export_plan.dart';
 import '../../../core/pdf/models/form_field.dart';
 import '../../../core/pdf/pdf_password.dart';
+import '../../../core/utils/ids.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/models/source_document.dart';
 import '../../../core/pdf/pdf_engine.dart';
@@ -319,6 +320,21 @@ class DocumentController extends Notifier<DocumentState> {
 
   void addImageOverlay(String pageId, ImageOverlay overlay, ImageAsset asset) =>
       _apply((s) => s.addImage(overlay.assetId, asset).upsertOverlay(pageId, overlay));
+
+  /// OCR sonuçlarını uygular: her sayfanın eski OCR katmanı yenisiyle değişir (tümü tek
+  /// geri alma adımı). Boş sonuç eski katmanı kaldırır.
+  void applyOcr(Map<String, List<OcrTextLine>> results) => _apply((s) {
+    var next = s;
+    for (final MapEntry(key: pageId, value: lines) in results.entries) {
+      final page = next.pageById(pageId);
+      if (page == null) continue;
+      for (final old in page.overlays.whereType<OcrTextOverlay>().toList()) {
+        next = next.removeOverlay(pageId, old.id);
+      }
+      if (lines.isNotEmpty) next = next.upsertOverlay(pageId, OcrTextOverlay(id: newId('ocr'), lines: lines));
+    }
+    return next;
+  });
 
   /// Form alanına değer yazar (tek geri alma adımı).
   void setFormValue(String fieldName, String value) => _apply((s) => s.setFormValue(fieldName, value));

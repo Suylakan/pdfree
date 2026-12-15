@@ -642,4 +642,89 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get saveSourceChanged =>
       'Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın.';
+
+  @override
+  String get ocrAction => 'Metni tanı (OCR)';
+
+  @override
+  String get ocrTitle => 'Metni tanı';
+
+  @override
+  String get ocrHint =>
+      'Taranmış sayfalardaki yazılar cihazınızda okunur; kaydettiğinizde belge aranabilir ve kopyalanabilir olur.';
+
+  @override
+  String get ocrPagesWithoutText => 'Metni olmayan sayfalar';
+
+  @override
+  String ocrCurrentPage(int page) {
+    return 'Geçerli sayfa ($page)';
+  }
+
+  @override
+  String ocrAllPages(int count) {
+    return 'Tüm sayfalar ($count)';
+  }
+
+  @override
+  String get ocrRun => 'Tanı';
+
+  @override
+  String get ocrPreparing => 'Sayfalar inceleniyor…';
+
+  @override
+  String ocrProgress(int done, int total) {
+    return 'Sayfa $done/$total okunuyor…';
+  }
+
+  @override
+  String ocrDone(int pages, int lines) {
+    return '$pages sayfada $lines satır tanındı. Kaydettiğinizde aranabilir olur.';
+  }
+
+  @override
+  String get ocrNothing => 'Tanınacak metin bulunamadı.';
+
+  @override
+  String get ocrAllHaveText => 'Tüm sayfalarda zaten seçilebilir metin var.';
+
+  @override
+  String get ocrFailed => 'Metin tanınamadı';
+
+  @override
+  String get ocrShowText => 'Metni göster';
+
+  @override
+  String get ocrTextTitle => 'Belgenin metni';
+
+  @override
+  String ocrPageHeader(int page) {
+    return '— Sayfa $page —';
+  }
+
+  @override
+  String get ocrCopy => 'Tümünü kopyala';
+
+  @override
+  String get ocrCopied => 'Metin panoya kopyalandı';
+
+  @override
+  String get convertOcr => 'Metni tanı (aranabilir PDF)';
+
+  @override
+  String get documentTextAction => 'Metni göster ve kopyala';
+
+  @override
+  String get documentTextLoading => 'Metin hazırlanıyor…';
+
+  @override
+  String get documentTextEmpty =>
+      'Belgede seçilebilir metin yok. “Metni tanı (OCR)” ile okutabilirsiniz.';
+
+  @override
+  String get documentTextTruncated =>
+      'Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.';
+
+  @override
+  String get ocrAllPagesHint => 'Zaten metni olan sayfalar da yeniden okunur';
 }

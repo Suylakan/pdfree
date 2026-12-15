@@ -49,6 +49,17 @@ class ConvertOptionsPanel extends StatelessWidget {
           selected: {options.margin},
           onSelectionChanged: (value) => onChanged(options.copyWith(margin: value.first)),
         ),
+        const SizedBox(height: 12),
+        // Kendi Material'ı: renkli panel zemininde dokunma efekti görünsün.
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: options.recognizeText,
+            onChanged: (value) => onChanged(options.copyWith(recognizeText: value)),
+            title: Text(l10n.convertOcr),
+          ),
+        ),
       ],
     );
   }

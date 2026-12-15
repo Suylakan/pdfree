@@ -17,6 +17,7 @@ import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../document/application/document_controller.dart';
 import '../../document/presentation/save_flow.dart';
+import '../../ocr/application/document_ocr.dart';
 import '../../scan/presentation/scan_editor_screen.dart';
 import '../application/convert_controller.dart';
 import '../application/convert_pdf_builder.dart';
@@ -246,6 +247,7 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen> {
         return;
       }
       dir = null; // artık belgenin; kapanınca denetleyici siler
+      if (state.options.recognizeText) ref.read(ocrAfterOpenProvider.notifier).request();
       context.pushReplacement(AppRoutes.editor);
     } catch (error) {
       debugPrint('Resimlerden PDF oluşturulamadı: $error');

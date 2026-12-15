@@ -312,5 +312,70 @@
       }
     }
   },
-  "saveSourceChanged": "Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın."
+  "saveSourceChanged": "Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın.",
+  "ocrAction": "Metni tanı (OCR)",
+  "ocrTitle": "Metni tanı",
+  "ocrHint": "Taranmış sayfalardaki yazılar cihazınızda okunur; kaydettiğinizde belge aranabilir ve kopyalanabilir olur.",
+  "ocrPagesWithoutText": "Metni olmayan sayfalar",
+  "ocrCurrentPage": "Geçerli sayfa ({page})",
+  "@ocrCurrentPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "ocrAllPages": "Tüm sayfalar ({count})",
+  "@ocrAllPages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ocrRun": "Tanı",
+  "ocrPreparing": "Sayfalar inceleniyor…",
+  "ocrProgress": "Sayfa {done}/{total} okunuyor…",
+  "@ocrProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "ocrDone": "{pages} sayfada {lines} satır tanındı. Kaydettiğinizde aranabilir olur.",
+  "@ocrDone": {
+    "placeholders": {
+      "pages": {
+        "type": "int"
+      },
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "ocrNothing": "Tanınacak metin bulunamadı.",
+  "ocrAllHaveText": "Tüm sayfalarda zaten seçilebilir metin var.",
+  "ocrFailed": "Metin tanınamadı",
+  "ocrShowText": "Metni göster",
+  "ocrTextTitle": "Belgenin metni",
+  "ocrPageHeader": "— Sayfa {page} —",
+  "@ocrPageHeader": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "ocrCopy": "Tümünü kopyala",
+  "ocrCopied": "Metin panoya kopyalandı",
+  "convertOcr": "Metni tanı (aranabilir PDF)",
+  "documentTextAction": "Metni göster ve kopyala",
+  "documentTextLoading": "Metin hazırlanıyor…",
+  "documentTextEmpty": "Belgede seçilebilir metin yok. “Metni tanı (OCR)” ile okutabilirsiniz.",
+  "documentTextTruncated": "Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.",
+  "ocrAllPagesHint": "Zaten metni olan sayfalar da yeniden okunur"
 }

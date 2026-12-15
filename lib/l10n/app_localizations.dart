@@ -1252,6 +1252,150 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Dosya açıkken başka bir uygulama tarafından değiştirildi. Bozuk bir dosya oluşmaması için kaydedilmedi; belgeyi kapatıp yeniden açın.'**
   String get saveSourceChanged;
+
+  /// No description provided for @ocrAction.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni tanı (OCR)'**
+  String get ocrAction;
+
+  /// No description provided for @ocrTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni tanı'**
+  String get ocrTitle;
+
+  /// No description provided for @ocrHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Taranmış sayfalardaki yazılar cihazınızda okunur; kaydettiğinizde belge aranabilir ve kopyalanabilir olur.'**
+  String get ocrHint;
+
+  /// No description provided for @ocrPagesWithoutText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni olmayan sayfalar'**
+  String get ocrPagesWithoutText;
+
+  /// No description provided for @ocrCurrentPage.
+  ///
+  /// In tr, this message translates to:
+  /// **'Geçerli sayfa ({page})'**
+  String ocrCurrentPage(int page);
+
+  /// No description provided for @ocrAllPages.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tüm sayfalar ({count})'**
+  String ocrAllPages(int count);
+
+  /// No description provided for @ocrRun.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tanı'**
+  String get ocrRun;
+
+  /// No description provided for @ocrPreparing.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfalar inceleniyor…'**
+  String get ocrPreparing;
+
+  /// No description provided for @ocrProgress.
+  ///
+  /// In tr, this message translates to:
+  /// **'Sayfa {done}/{total} okunuyor…'**
+  String ocrProgress(int done, int total);
+
+  /// No description provided for @ocrDone.
+  ///
+  /// In tr, this message translates to:
+  /// **'{pages} sayfada {lines} satır tanındı. Kaydettiğinizde aranabilir olur.'**
+  String ocrDone(int pages, int lines);
+
+  /// No description provided for @ocrNothing.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tanınacak metin bulunamadı.'**
+  String get ocrNothing;
+
+  /// No description provided for @ocrAllHaveText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tüm sayfalarda zaten seçilebilir metin var.'**
+  String get ocrAllHaveText;
+
+  /// No description provided for @ocrFailed.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metin tanınamadı'**
+  String get ocrFailed;
+
+  /// No description provided for @ocrShowText.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni göster'**
+  String get ocrShowText;
+
+  /// No description provided for @ocrTextTitle.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belgenin metni'**
+  String get ocrTextTitle;
+
+  /// No description provided for @ocrPageHeader.
+  ///
+  /// In tr, this message translates to:
+  /// **'— Sayfa {page} —'**
+  String ocrPageHeader(int page);
+
+  /// No description provided for @ocrCopy.
+  ///
+  /// In tr, this message translates to:
+  /// **'Tümünü kopyala'**
+  String get ocrCopy;
+
+  /// No description provided for @ocrCopied.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metin panoya kopyalandı'**
+  String get ocrCopied;
+
+  /// No description provided for @convertOcr.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni tanı (aranabilir PDF)'**
+  String get convertOcr;
+
+  /// No description provided for @documentTextAction.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metni göster ve kopyala'**
+  String get documentTextAction;
+
+  /// No description provided for @documentTextLoading.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metin hazırlanıyor…'**
+  String get documentTextLoading;
+
+  /// No description provided for @documentTextEmpty.
+  ///
+  /// In tr, this message translates to:
+  /// **'Belgede seçilebilir metin yok. “Metni tanı (OCR)” ile okutabilirsiniz.'**
+  String get documentTextEmpty;
+
+  /// No description provided for @documentTextTruncated.
+  ///
+  /// In tr, this message translates to:
+  /// **'Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.'**
+  String get documentTextTruncated;
+
+  /// No description provided for @ocrAllPagesHint.
+  ///
+  /// In tr, this message translates to:
+  /// **'Zaten metni olan sayfalar da yeniden okunur'**
+  String get ocrAllPagesHint;
 }
 
 class _AppLocalizationsDelegate

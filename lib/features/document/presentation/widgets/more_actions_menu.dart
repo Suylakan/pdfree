@@ -3,16 +3,26 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/app_localizations.dart';
 import '../../../forms/application/form_providers.dart';
+import '../../../ocr/presentation/ocr_flow.dart';
 import '../../../security/presentation/password_protect_dialog.dart';
 import '../../application/document_controller.dart';
 
 /// Düzenleyicideki "Diğer işlemler" (⋮) menüsü: sıkıştırma, resim olarak kaydetme,
 /// şifre koruma, form alanı vurgusu ve (telefonda) belge bilgisi.
 class MoreActionsMenu extends ConsumerWidget {
-  const MoreActionsMenu({required this.onCompress, required this.onExportImages, this.onShowInfo, super.key});
+  const MoreActionsMenu({
+    required this.onCompress,
+    required this.onExportImages,
+    required this.onRecognize,
+    this.onShowInfo,
+    super.key,
+  });
 
   final VoidCallback onCompress;
   final VoidCallback onExportImages;
+
+  /// Metni tanı (OCR).
+  final VoidCallback onRecognize;
 
   /// Yalnızca telefonda (masaüstünde bilgi paneli ayrı düğmede).
   final VoidCallback? onShowInfo;
@@ -30,6 +40,17 @@ class MoreActionsMenu extends ConsumerWidget {
 
     return MenuAnchor(
       menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.find_in_page_outlined),
+          onPressed: idle ? onRecognize : null,
+          child: Text('${l10n.ocrAction}…'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.notes_outlined),
+          onPressed: idle ? () => showDocumentText(ref, context) : null,
+          child: Text(l10n.documentTextAction),
+        ),
+        const Divider(height: 8),
         MenuItemButton(
           leadingIcon: const Icon(Icons.compress),
           onPressed: idle ? onCompress : null,

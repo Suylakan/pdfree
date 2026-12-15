@@ -414,12 +414,53 @@ List<List<int>> planRecBatches(List<LineCrop> crops, {required int classes, int 
   return batches;
 }
 
-/// Türkçe satırlarda modelin karıştırdığı aksanlı harfleri düzeltir: "GÍRÍŞ" → "GİRİŞ".
-/// Yalnızca satırda Türkçeye özgü bir harf (ğ, ş, ı, İ) varsa uygulanır; İspanyolca
-/// gibi dillerdeki gerçek "í" bozulmasın.
-String normalizeTurkishOcr(String text) {
-  if (!text.contains(RegExp('[ğĞşŞıİ]'))) return text;
-  return text.replaceAll('Í', 'İ').replaceAll('Ì', 'İ').replaceAll('í', 'i').replaceAll('ì', 'i');
+final _turkishOnly = RegExp('[ğĞşŞıİ]');
+final _word = RegExp(r'\p{L}+', unicode: true);
+
+/// Metinlerden herhangi birinde Türkçeye özgü bir harf (ğ, ş, ı, İ) var mı? Sayfa
+/// düzeyinde bakılır: tek satırlık "DÍLEKÇE" başlığı da Türkçe sayfada düzeltilsin.
+bool looksTurkish(Iterable<String> texts) => texts.any(_turkishOnly.hasMatch);
+
+/// Modelin İ / I harfinde yaptığı tipik hataları düzeltir.
+/// * Büyük harfli kelimede küçük i türevleri: "GiRİŞ" → "GİRİŞ", "iZMiR" → "İZMİR".
+/// * Türkçe metinde aksanlı İ: "GÍRÍŞ" → "GİRİŞ" (İspanyolca gibi dillerde "í" korunur).
+///
+/// [turkish] verilmezse yalnızca bu satıra bakılır.
+String normalizeTurkishOcr(String text, {bool? turkish}) {
+  final tr = turkish ?? _turkishOnly.hasMatch(text);
+  final fixed = text.replaceAllMapped(_word, (m) => _fixCapsWord(m[0]!, tr));
+  if (!tr) return fixed;
+  return fixed.replaceAll('Í', 'İ').replaceAll('Ì', 'İ').replaceAll('í', 'i').replaceAll('ì', 'i');
+}
+
+/// Tamamı büyük harf olan (en az iki büyük harfli) bir kelimenin içindeki küçük i / ı
+/// harflerini büyütür. Türkçede noktalı küçük i → İ, noktasız ı → I.
+String _fixCapsWord(String word, bool turkish) {
+  const iVariants = 'iíìı';
+  var upper = 0;
+  var hasI = false;
+  for (final ch in word.split('')) {
+    if (iVariants.contains(ch)) {
+      hasI = true;
+    } else if (ch != ch.toLowerCase() && ch == ch.toUpperCase()) {
+      upper++;
+    } else {
+      return word; // küçük harf (ya da harf olmayan) var: karışık yazım, dokunma
+    }
+  }
+  if (!hasI || upper < 2) return word;
+  final out = StringBuffer();
+  for (final ch in word.split('')) {
+    out.write(switch (ch) {
+      'ı' => 'I',
+      'i' || 'í' || 'ì' when turkish => 'İ',
+      'i' => 'I',
+      'í' => 'Í',
+      'ì' => 'Ì',
+      _ => ch,
+    });
+  }
+  return out.toString();
 }
 
 // ============================================================ CTC çözme

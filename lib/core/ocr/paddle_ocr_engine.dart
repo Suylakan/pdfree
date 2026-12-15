@@ -57,7 +57,7 @@ class PaddleOcrEngine implements OcrEngine {
     final longSide = detLongSide;
 
     // 1) Algılama: ön işlem arka planda, çıkarım ONNX Runtime'ın yerel iş parçacığında.
-    final input = await Isolate.run(() => prepareDetInput(rgba, width, height, longSide: longSide));
+    final input = await _detInputInBackground(rgba, width, height, longSide);
     final detIn = await OrtValue.fromList(input.data, [1, 3, input.height, input.width]);
     final detOut = await det.run({det.inputNames.first: detIn});
     await detIn.dispose();
@@ -67,14 +67,12 @@ class PaddleOcrEngine implements OcrEngine {
       await v.dispose();
     }
     final prob = probList is Float32List ? probList : Float32List.fromList(probList.cast<double>());
-    final boxes = await Isolate.run(
-      () => detectBoxes(prob, input.width, input.height, scaleX: input.scaleX, scaleY: input.scaleY),
-    );
+    final boxes = await _detectInBackground(prob, input.width, input.height, input.scaleX, input.scaleY);
     if (boxes.isEmpty) return const [];
 
     // 2) Satırları kırp (arka planda), benzer en-boy oranlarını birlikte tanı.
     final quads = [for (final b in boxes) b.points];
-    final crops = await Isolate.run(() => [for (final q in quads) cropQuad(rgba, width, height, q)]);
+    final crops = await _cropInBackground(rgba, width, height, quads);
     final order = List<int>.generate(crops.length, (i) => i)
       ..sort((a, b) => (crops[a].width / crops[a].height).compareTo(crops[b].width / crops[b].height));
     final classes = dict.length + 2;
@@ -82,7 +80,7 @@ class PaddleOcrEngine implements OcrEngine {
     for (final batch in planRecBatches([for (final i in order) crops[i]], classes: classes)) {
       final indices = [for (final k in batch) order[k]];
       final batchCrops = [for (final i in indices) crops[i]];
-      final input = await Isolate.run(() => prepareRecBatch(batchCrops));
+      final input = await _recBatchInBackground(batchCrops);
       final recIn = await OrtValue.fromList(input.data, [input.count, 3, kRecHeight, input.width]);
       final recOut = await rec.run({rec.inputNames.first: recIn});
       await recIn.dispose();
@@ -99,13 +97,20 @@ class PaddleOcrEngine implements OcrEngine {
       }
     }
 
-    final lines = <OcrLine>[];
-    for (var i = 0; i < boxes.length; i++) {
-      final d = texts[i];
-      if (d == null || d.text.isEmpty || d.confidence < minConfidence) continue;
-      lines.add(OcrLine(text: normalizeTurkishOcr(d.text), confidence: d.confidence, box: boxes[i].points));
-    }
-    return lines;
+    final kept = <int>[
+      for (var i = 0; i < boxes.length; i++)
+        if (texts[i] case final d? when d.text.isNotEmpty && d.confidence >= minConfidence) i,
+    ];
+    // Türkçe olup olmadığına sayfanın tamamına bakarak karar verilir.
+    final turkish = looksTurkish([for (final i in kept) texts[i]!.text]);
+    return [
+      for (final i in kept)
+        OcrLine(
+          text: normalizeTurkishOcr(texts[i]!.text, turkish: turkish),
+          confidence: texts[i]!.confidence,
+          box: boxes[i].points,
+        ),
+    ];
   }
 
   @override
@@ -118,6 +123,21 @@ class PaddleOcrEngine implements OcrEngine {
     _loading = null;
   }
 }
+
+// Arka plan işleri. Isolate'e giden kapanışlar yalnızca bu üst düzey fonksiyonlarda
+// oluşturulur: bir metodun içinde oluşturulsalar motor nesnesini (gönderilemeyen
+// Future alanıyla birlikte) yakalayabilir ve "object is unsendable" hatası verirler.
+
+Future<DetInput> _detInputInBackground(Uint8List rgba, int width, int height, int longSide) =>
+    Isolate.run(() => prepareDetInput(rgba, width, height, longSide: longSide));
+
+Future<List<OcrBox>> _detectInBackground(Float32List prob, int w, int h, double scaleX, double scaleY) =>
+    Isolate.run(() => detectBoxes(prob, w, h, scaleX: scaleX, scaleY: scaleY));
+
+Future<List<LineCrop>> _cropInBackground(Uint8List rgba, int width, int height, List<List<OcrPoint>> quads) =>
+    Isolate.run(() => [for (final q in quads) cropQuad(rgba, width, height, q)]);
+
+Future<RecBatch> _recBatchInBackground(List<LineCrop> crops) => Isolate.run(() => prepareRecBatch(crops));
 
 /// Uygulama boyunca tek OCR motoru (modeller ilk kullanımda yüklenir).
 final ocrEngineProvider = Provider<OcrEngine>((ref) {

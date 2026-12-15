@@ -24,6 +24,8 @@ import 'save_flow.dart';
 import 'viewer/pdf_canvas.dart';
 import 'viewer/viewer_state.dart';
 import 'widgets/document_info_panel.dart';
+import '../../ocr/application/document_ocr.dart';
+import '../../ocr/presentation/ocr_flow.dart';
 import 'tool_actions.dart';
 import 'widgets/more_actions_menu.dart';
 import 'widgets/page_indicator.dart';
@@ -171,6 +173,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
     super.initState();
     // Masaüstünde pencere kapatılırken kaydedilmemiş değişiklik uyarısı.
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    // Resimlerden / taramadan oluşturulan belge: metin hemen tanınır (aranabilir PDF).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(ocrAfterOpenProvider.notifier).take()) _recognize(scope: OcrScope.withoutText);
+    });
   }
 
   @override
@@ -200,6 +206,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   void _compress() {
     if (!_busy) compressDocumentAction(ref, context);
+  }
+
+  void _recognize({OcrScope? scope}) {
+    if (!_busy) recognizeDocumentText(ref, context, currentPage: _viewer.currentPage.value ?? 1, scope: scope);
   }
 
   void _exportImages() {
@@ -485,7 +495,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
                 onInsertImage: () => _insertImage(session, viewDoc),
                 onInsertSignature: () => _insertSignature(session, viewDoc),
               ),
-              moreActions: MoreActionsMenu(onCompress: _compress, onExportImages: _exportImages),
+              moreActions: MoreActionsMenu(onCompress: _compress, onExportImages: _exportImages, onRecognize: _recognize),
             ),
             if (docState.busy != null) const LinearProgressIndicator(minHeight: 2) else const Divider(height: 1),
             Expanded(
@@ -546,6 +556,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           MoreActionsMenu(
             onCompress: _compress,
             onExportImages: _exportImages,
+            onRecognize: _recognize,
             onShowInfo: () => showModalBottomSheet<void>(
               context: context,
               showDragHandle: true,
