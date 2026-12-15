@@ -154,6 +154,20 @@ class DocumentController extends Notifier<DocumentState> {
   /// ("Farklı kaydet"ten sonra yeni dosyayla devam etmek için).
   Future<AppFailure?> openSaved(String path) => open(path, promptPassword: _rememberedPassword(session?.password));
 
+  /// "Farklı kaydet"ten sonra yeni dosyaya geçer; geçiş sürerken belge kilitlidir
+  /// (bu arada yapılan düzenlemeler sessizce kaybolmaz). [exported] artık açık oturum
+  /// değilse (arada değiştiyse) geçilmez.
+  Future<AppFailure?> switchToSaved(String path, EditSession exported) async {
+    if (_history == null || _busy != null || !identical(session, exported)) return null;
+    _beginSaving();
+    try {
+      final source = await _openAsSession(_engine, path, password: exported.password);
+      return source == null ? OpenFailedFailure(StateError('Kaydedilen dosya açılamadı: $path')) : null;
+    } finally {
+      _endSaving();
+    }
+  }
+
   /// [path] dosyasını açar. Başarılıysa `null`, değilse hatayı döndürür.
   ///
   /// Kaydetme sürüyorsa önce onun bitmesini bekler.
@@ -239,7 +253,8 @@ class DocumentController extends Notifier<DocumentState> {
     _passwords.clear();
     _track(source, password);
     // Şifreli dosya, kaydedilince de aynı şifreyle korunur (kullanıcı kaldırmadıkça).
-    next = next.withPassword(password);
+    // Sahip şifresiyle açıldıysa o şifre açılış şifresi yapılmaz (kaydederken uyarılır).
+    next = next.withPassword(source.ownerAccess ? null : password);
     _engine.updateView(next.viewId, _specs(next));
     _history = UndoHistory(next);
     _saved = next;
@@ -336,6 +351,18 @@ class DocumentController extends Notifier<DocumentState> {
     final history = _history;
     if (history == null || isSaving) return;
     _commitTransient(history);
+  }
+
+  /// Sürekli düzenlemeden vazgeçer: oturum başlangıçtaki hâline döner, geçmişe adım
+  /// eklenmez (ör. form alanında Esc). Belge önceden temizse temiz kalır.
+  void cancelTransientEdit() {
+    final history = _history;
+    final base = _transientBase;
+    if (history == null || base == null || isSaving) return;
+    _transientBase = null;
+    if (identical(history.present, base)) return;
+    history.replace(base);
+    _sync(base);
   }
 
   /// Bekleyen sürekli düzenlemeyi geçmişe tek adım olarak işler ve başlangıcı sıfırlar.
@@ -629,7 +656,11 @@ class DocumentController extends Notifier<DocumentState> {
     String? viewId;
     try {
       for (final src in closed) {
-        reopened[src.id] = await engine.open(src.path, promptPassword: _rememberedPassword(_passwords[src.id]));
+        final again = await engine.open(src.path, promptPassword: _rememberedPassword(_passwords[src.id]));
+        reopened[src.id] = again;
+        // Dosya bu arada başka bir uygulamada değiştiyse düzenlemeler yanlış sayfalara
+        // uygulanırdı: geri yükleme başarısız sayılır, düzenlemeler kurtarma dosyasına yazılır.
+        if (again.pageCount != src.pageCount) throw StateError('Dosya değişmiş: ${src.path}');
       }
       final primary = reopened[history.present.primarySourceId] ?? reopened.values.first;
       viewId = 'view-${primary.id}';
@@ -647,7 +678,17 @@ class DocumentController extends Notifier<DocumentState> {
     final newViewId = viewId;
     final memo = Map<EditSession, EditSession>.identity();
     EditSession remap(EditSession e) => memo[e] ??= e.remapSources(reopened, viewId: newViewId);
-    final restored = history.map(remap);
+    final UndoHistory<EditSession> restored;
+    try {
+      restored = history.map(remap);
+      engine.updateView(newViewId, _specs(restored.present));
+    } catch (_) {
+      for (final src in reopened.values) {
+        await engine.close(src.id);
+      }
+      await engine.disposeView(newViewId);
+      return null;
+    }
 
     for (final src in closed) {
       final password = _passwords.remove(src.id);

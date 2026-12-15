@@ -199,5 +199,39 @@ void main() {
       expect(controller.session!.isProtected, isTrue, reason: 'oturum değişmez');
       File(temp).deleteSync();
     });
+
+    test('Esc (geçici düzenlemeden vazgeç): oturum eski hâline döner, belge temiz kalır', () async {
+      final engine = FakePdfEngine(pageCount: 2);
+      final container = makeContainer(engine);
+      final controller = container.read(documentControllerProvider.notifier);
+      await controller.open(pdfPath, promptPassword: noPassword);
+      controller.beginTransientEdit();
+      controller.updateTransient((s) => s.setFormValue('ad', 'yazılan'));
+      controller.cancelTransientEdit();
+      controller.endTransientEdit();
+      expect(controller.session!.formValues, isEmpty);
+      expect(container.read(documentControllerProvider).isDirty, isFalse);
+      expect(container.read(documentControllerProvider).canUndo, isFalse);
+    });
+
+    test('sahip şifresiyle açılan belgenin şifresi kaydedilen kopyaya taşınmaz', () async {
+      final engine = FakePdfEngine(pageCount: 1, password: 'sahip', ownerAccess: true);
+      final container = makeContainer(engine);
+      final controller = container.read(documentControllerProvider.notifier);
+      expect(await controller.open(pdfPath, promptPassword: (_) async => 'sahip'), isNull);
+      expect(controller.session!.isProtected, isFalse);
+    });
+
+    test('çoklu seçimli liste doldurulamaz; düzenlemeler alanın tüm sayfalarını taşır', () {
+      final form = FormInfo(const [
+        FormWidget(pageIndex: 0, annotIndex: 0, name: 'ad', kind: FormFieldKind.text, rect: Rect.fromLTWH(0, 0, 10, 10)),
+        FormWidget(pageIndex: 2, annotIndex: 1, name: 'ad', kind: FormFieldKind.text, rect: Rect.fromLTWH(0, 0, 10, 10)),
+        FormWidget(pageIndex: 1, annotIndex: 0, name: 'coklu', kind: FormFieldKind.list, rect: Rect.fromLTWH(0, 0, 10, 10), options: ['A', 'B'], flags: 1 << 21),
+      ]);
+      expect(form.byName('coklu').single.isFillable, isFalse);
+      final edits = formEditsFor(form, {'ad': 'yeni', 'coklu': 'B'});
+      expect(edits, hasLength(1));
+      expect(edits.single.relatedPages, [0, 2]);
+    });
   });
 }

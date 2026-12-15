@@ -13,6 +13,7 @@ class SourceDocument {
     required this.pageCount,
     required this.isEncrypted,
     required this.fileSize,
+    this.ownerAccess = false,
   });
 
   /// Oturum içinde benzersiz kimlik.
@@ -28,6 +29,10 @@ class SourceDocument {
   /// Bayt cinsinden boyut.
   final int fileSize;
 
+  /// Şifreli belge SAHİP şifresiyle mi açıldı? Öyleyse o şifre kaydedilen kopyaların
+  /// açılış şifresi yapılmaz (asıl kullanıcı şifresini bilenler dışarıda kalırdı).
+  final bool ownerAccess;
+
   @override
   bool operator ==(Object other) =>
       other is SourceDocument &&
@@ -36,10 +41,11 @@ class SourceDocument {
       other.fileName == fileName &&
       other.pageCount == pageCount &&
       other.isEncrypted == isEncrypted &&
-      other.fileSize == fileSize;
+      other.fileSize == fileSize &&
+      other.ownerAccess == ownerAccess;
 
   @override
-  int get hashCode => Object.hash(id, path, fileName, pageCount, isEncrypted, fileSize);
+  int get hashCode => Object.hash(id, path, fileName, pageCount, isEncrypted, fileSize, ownerAccess);
 
   @override
   String toString() => 'SourceDocument($id, $fileName, $pageCount pages)';

@@ -10,7 +10,10 @@ import 'package:pdfree/core/pdf/pdf_engine.dart';
 
 /// PDFium'a dokunmadan [PdfEngine] davranışını taklit eden sahte motor.
 class FakePdfEngine implements PdfEngine {
-  FakePdfEngine({this.pageCount = 5, this.password, this.errorToThrow});
+  FakePdfEngine({this.pageCount = 5, this.password, this.errorToThrow, this.ownerAccess = false});
+
+  /// Şifreli belge sahip şifresiyle açılmış gibi davranır.
+  final bool ownerAccess;
 
   final int pageCount;
 
@@ -59,6 +62,7 @@ class FakePdfEngine implements PdfEngine {
       pageCount: pageCount,
       isEncrypted: password != null,
       fileSize: fileSize,
+      ownerAccess: ownerAccess,
     );
   }
 

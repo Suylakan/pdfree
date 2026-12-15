@@ -42,6 +42,10 @@ class FormFieldLayer extends ConsumerWidget {
     final interactive = ref.watch(editorToolProvider) == EditorTool.select;
     final highlight = ref.watch(formHighlightProvider);
     final editing = ref.watch(formEditingProvider);
+    if (!interactive && editing != null) {
+      // Başka araca geçildi: yerinde düzenleme kapanır (build sırasında sağlayıcı değişmez).
+      Future.microtask(() => ref.read(formEditingProvider.notifier).stop());
+    }
     final turns = page.rotation.index;
     final geometry = PageGeometry(
       unrotatedSize: PageGeometry.unrotate(Size(page.width, page.height), turns),
@@ -111,7 +115,7 @@ class _FormFieldView extends ConsumerWidget {
     final active = interactive && (widget.isFillable || isSignature);
 
     Widget content = const SizedBox.expand();
-    if (editing && widget.kind == FormFieldKind.text) {
+    if (editing && interactive && widget.kind == FormFieldKind.text) {
       content = _InlineTextEditor(
         fieldKey: FormFieldKey(pageRef.id, widget.annotIndex),
         widget: widget,
@@ -207,43 +211,81 @@ class _QuickTap extends StatefulWidget {
 class _QuickTapState extends State<_QuickTap> {
   int? _pointer;
   Offset _down = Offset.zero;
+  int _epoch = 0;
   final Stopwatch _clock = Stopwatch();
-
-  /// Aynı anda ikinci parmak değdiyse (yakınlaştırma) dokunma sayılmaz.
-  int _pointers = 0;
 
   @override
   Widget build(BuildContext context) {
+    final tracker = _TouchTracker.instance;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
-        _pointers++;
-        // Yalnızca birincil düğme / tek parmak.
-        if (_pointers > 1 || (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton)) {
+        // İzleyici bu olayı henüz saymadı: başka bir parmak zaten basılıysa yakınlaştırmadır.
+        // Kaydırma (savurma) az önce bittiyse bu dokunuş onu durdurmak içindir.
+        if (tracker.activePointers > 0 ||
+            tracker.recentlyDragged ||
+            (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton)) {
           _pointer = null;
           return;
         }
         _pointer = e.pointer;
         _down = e.position;
+        _epoch = tracker.multiTouchEpoch;
         _clock
           ..reset()
           ..start();
       },
       onPointerUp: (e) {
-        _pointers = (_pointers - 1).clamp(0, 10);
         if (e.pointer != _pointer) return;
         _pointer = null;
+        // Basılıyken ikinci parmak değdiyse (sonra kalksa bile) dokunma değildir.
+        if (tracker.multiTouchEpoch != _epoch) return;
         final slop = e.kind == PointerDeviceKind.touch ? kTouchSlop : kPrecisePointerHitSlop * 2;
         if ((e.position - _down).distance <= slop && _clock.elapsed < const Duration(milliseconds: 600)) {
           widget.onTap(e.position);
         }
       },
       onPointerCancel: (e) {
-        _pointers = (_pointers - 1).clamp(0, 10);
         if (e.pointer == _pointer) _pointer = null;
       },
       child: widget.child,
     );
+  }
+}
+
+/// Uygulamanın her yerindeki işaretçileri izler (alanın dışında kalan ikinci parmak dahil).
+class _TouchTracker {
+  _TouchTracker._() {
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onEvent);
+  }
+
+  static final _TouchTracker instance = _TouchTracker._();
+
+  final Map<int, Offset> _down = {};
+  final Set<int> _dragged = {};
+  DateTime _lastDragEnd = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Bir parmak diğeri basılıyken her değdiğinde artar.
+  int multiTouchEpoch = 0;
+
+  int get activePointers => _down.length;
+
+  /// Parmakla sürükleme (kaydırma) son 0,8 saniye içinde mi bitti?
+  bool get recentlyDragged => DateTime.now().difference(_lastDragEnd) < const Duration(milliseconds: 800);
+
+  void _onEvent(PointerEvent e) {
+    if (e is PointerDownEvent) {
+      if (_down.isNotEmpty) multiTouchEpoch++;
+      _down[e.pointer] = e.position;
+    } else if (e is PointerMoveEvent) {
+      final start = _down[e.pointer];
+      if (start != null && e.kind != PointerDeviceKind.mouse && (e.position - start).distance > kTouchSlop) {
+        _dragged.add(e.pointer);
+      }
+    } else if (e is PointerUpEvent || e is PointerCancelEvent) {
+      if (_dragged.remove(e.pointer)) _lastDragEnd = DateTime.now();
+      _down.remove(e.pointer);
+    }
   }
 }
 
@@ -330,19 +372,23 @@ class _InlineTextEditorState extends ConsumerState<_InlineTextEditor> {
   @override
   void initState() {
     super.initState();
-    _controller.beginTransientEdit();
     _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
-    _focus.addListener(() {
-      if (!_focus.hasFocus) _finish();
-    });
+    // Sağlayıcılar yaşam döngüsü (build) içinde değiştirilmez: düzenleme bir sonraki karede başlar.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
+      if (!mounted || _done) return;
+      _controller.beginTransientEdit();
+      _focus.requestFocus();
     });
   }
 
   @override
   void dispose() {
-    _finish();
+    // Kaydırınca sayfa katmanı kalkabilir; düzenleme bir sonraki mikro görevde tek adım olur.
+    if (!_done) {
+      _done = true;
+      final controller = _controller;
+      Future.microtask(controller.endTransientEdit);
+    }
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -353,20 +399,24 @@ class _InlineTextEditorState extends ConsumerState<_InlineTextEditor> {
     _controller.updateTransient((s) => s.setFormValue(name, value));
   }
 
-  /// Düzenlemeyi bitirir (değer zaten yazıldı; yalnızca geri alma adımı kapanır).
+  /// Düzenlemeyi bitirir: yazılanlar tek geri alma adımı olur, düzenleyici kapanır.
+  ///
+  /// Odak kaybı düzenlemeyi BİTİRMEZ: sayfayı kaydırmak / yakınlaştırmak ya da başka
+  /// pencereye geçmek alanı kapatmasın. Bitiş: Enter, Tab, Esc, sayfada başka yere
+  /// dokunma, başka alan ya da araç seçme.
   void _finish() {
     if (_done) return;
     _done = true;
     _controller.endTransientEdit();
-    // Yaşam döngüsü içinde başka sağlayıcı değiştirilmez. Bu arada başka bir alan
-    // düzenlemeye açıldıysa ona dokunulmaz.
+    // Bu arada başka bir alan düzenlemeye açıldıysa ona dokunulmaz.
     final key = widget.fieldKey;
     Future.microtask(() => _editing.stopIf(key));
   }
 
+  /// Vazgeç: oturum düzenleme öncesine döner, geçmişe adım eklenmez.
   void _cancel() {
-    final name = widget.widget.name;
-    _controller.updateTransient((s) => s.setFormValue(name, widget.initial));
+    if (_done) return;
+    _controller.cancelTransientEdit();
     _finish();
   }
 
@@ -388,9 +438,13 @@ class _InlineTextEditorState extends ConsumerState<_InlineTextEditor> {
           focusNode: _focus,
           onChanged: _onChanged,
           onSubmitted: (_) => _finish(),
+          // Dışarı basmak (ör. kaydırmaya başlamak) odağı bırakmaz; bitirme dokunuşla olur.
+          onTapOutside: (_) {},
           obscureText: w.isPassword,
           maxLines: w.multiline ? null : 1,
           expands: w.multiline,
+          // PDF'teki /MaxLen: ekranda görülen ile kaydedilen aynı olsun.
+          inputFormatters: [if (w.maxLength > 0) LengthLimitingTextInputFormatter(w.maxLength)],
           textAlignVertical: w.multiline ? TextAlignVertical.top : TextAlignVertical.center,
           style: TextStyle(fontSize: fontSize, color: const Color(0xFF000000), height: 1.15),
           cursorColor: Theme.of(context).colorScheme.primary,

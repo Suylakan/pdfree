@@ -135,6 +135,30 @@ void main() {
     expect(outline, isNotEmpty);
   });
 
+  test('aynı adlı alan birden çok sayfadaysa her sayfadaki görünüm yeni değerle yazılır', () async {
+    final doc = pw.Document(compress: false);
+    for (var i = 1; i <= 2; i++) {
+      doc.addPage(pw.Page(build: (_) => pw.TextField(name: 'adsoyad', width: 200, height: 24, value: 'ESKIAD')));
+    }
+    final path = '${dir.path}/tekrar.pdf';
+    await File(path).writeAsBytes(await doc.save());
+    final src = await engine.open(path, promptPassword: noPassword);
+    final info = await engine.readForm(src.id);
+    expect(info.byName('adsoyad'), hasLength(2));
+    // 1. sayfa silinir, değer değiştirilir: kalan (2.) sayfadaki görünüm de yeni olmalı.
+    final out = await export(
+      ExportPlan(
+        baseSourceId: src.id,
+        pages: [ExportPage(sourceId: src.id, sourceIndex: 1)],
+        formEdits: formEditsFor(info, {'adsoyad': 'YENIAD'}),
+      ),
+      'tekrar_dolu.pdf',
+    );
+    final text = _allStreamsText(File(out).readAsBytesSync());
+    expect(text, contains('YENIAD'));
+    expect(text, isNot(contains('ESKIAD')), reason: 'eski görünüm (ve değer) kalmamalı');
+  });
+
   test('başka dosyadan sayfa eklenir, boş sayfa oluşturulur', () async {
     final a = await engine.open(await writeForm('a.pdf', pages: 2), promptPassword: noPassword);
     final b = await engine.open(await writeForm('b.pdf', pages: 2), promptPassword: noPassword);

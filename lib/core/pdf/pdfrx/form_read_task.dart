@@ -123,6 +123,7 @@ class FormReadTask extends BackgroundWorkerTask<List<FormWidget>> {
               selectedIndex: selected,
               flags: pdfium.FPDFAnnot_GetFormFieldFlags(form, annot),
               fontSize: hasSize ? size.value : 0,
+              maxLength: kind == FormFieldKind.text ? _maxLength(annot, size) : 0,
             ),
           );
         } finally {
@@ -135,6 +136,25 @@ class FormReadTask extends BackgroundWorkerTask<List<FormWidget>> {
       calloc.free(size);
       pdfium.FORM_OnBeforeClosePage(page, form);
       pdfium.FPDF_ClosePage(page);
+    }
+  }
+
+  /// /MaxLen: widget'ta yoksa (çocuk widget) ebeveyn alanda aranır. 0 = sınırsız.
+  int _maxLength(FPDF_ANNOTATION annot, ffi.Pointer<ffi.Float> value) {
+    final key = 'MaxLen'.toNativeUtf8();
+    try {
+      if (pdfium.FPDFAnnot_GetNumberValue(annot, key.cast(), value) != 0) return value.value.round();
+      final parentKey = 'Parent'.toNativeUtf8();
+      final parent = pdfium.FPDFAnnot_GetLinkedAnnot(annot, parentKey.cast());
+      calloc.free(parentKey);
+      if (parent == ffi.nullptr) return 0;
+      try {
+        return pdfium.FPDFAnnot_GetNumberValue(parent, key.cast(), value) != 0 ? value.value.round() : 0;
+      } finally {
+        pdfium.FPDFPage_CloseAnnot(parent);
+      }
+    } finally {
+      calloc.free(key);
     }
   }
 

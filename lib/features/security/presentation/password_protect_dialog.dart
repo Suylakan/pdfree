@@ -10,10 +10,17 @@ const kMinPasswordLength = 4;
 
 /// Belgeye açılış şifresi koyar / değiştirir. Şifre kaydedince uygulanır (AES-256).
 Future<void> protectWithPassword(WidgetRef ref, BuildContext context) async {
+  // Diyalog açıkken yerleşim değişirse (telefonu çevirme) bu menünün bağlamı kaybolur:
+  // denetleyici ve bildirim alanı ÖNCEDEN alınır, şifre yine de uygulanır.
+  final controller = ref.read(documentControllerProvider.notifier);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final message = AppLocalizations.of(context).securitySet;
   final password = await showDialog<String>(context: context, builder: (_) => const _ProtectDialog());
-  if (password == null || !context.mounted) return;
-  ref.read(documentControllerProvider.notifier).setPassword(password);
-  _toast(context, AppLocalizations.of(context).securitySet);
+  if (password == null) return;
+  controller.setPassword(password);
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
 }
 
 /// Şifreyi kaldırır: kaydedilen dosya şifresiz olur.

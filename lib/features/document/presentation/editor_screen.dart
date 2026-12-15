@@ -14,6 +14,7 @@ import '../../../core/layout/breakpoints.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../annotate/application/editor_tools.dart';
+import '../../forms/application/form_providers.dart';
 import '../../annotate/presentation/tool_widgets.dart';
 import '../../insert/presentation/insert_flow.dart';
 import '../../pages/presentation/page_organizer.dart';
@@ -152,6 +153,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   };
 
   DocumentController get _controller => ref.read(documentControllerProvider.notifier);
+
+  /// Geri al / yinele: önce yerinde form düzenlemesi kapanır (yazılan metin tek adım olur
+  /// ve geri alınır); yoksa açık metin alanı oturumda artık olmayan metni gösterirdi.
+  void _undo() {
+    ref.read(formEditingProvider.notifier).stop();
+    _controller.undo();
+  }
+
+  void _redo() {
+    ref.read(formEditingProvider.notifier).stop();
+    _controller.redo();
+  }
 
   @override
   void initState() {
@@ -352,8 +365,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
       _CloseDocumentIntent: CallbackAction<_CloseDocumentIntent>(onInvoke: (_) => _closeDocument()),
       // Kaydetme sürerken bunlar denetleyicide de engellenir; burada ayrıca hiç başlatılmaz.
       // Bir metin alanına yazılırken (ör. form alanı) bu tuşlar alana bırakılır.
-      _UndoIntent: _UnlessTyping<_UndoIntent>((_) => _controller.undo()),
-      _RedoIntent: _UnlessTyping<_RedoIntent>((_) => _controller.redo()),
+      _UndoIntent: _UnlessTyping<_UndoIntent>((_) => _undo()),
+      _RedoIntent: _UnlessTyping<_RedoIntent>((_) => _redo()),
       _SaveIntent: CallbackAction<_SaveIntent>(onInvoke: (_) => _save()),
       _SaveAsIntent: CallbackAction<_SaveAsIntent>(onInvoke: (_) => _saveAs()),
       _DeleteSelectionIntent: _UnlessTyping<_DeleteSelectionIntent>((_) => _deleteSelection()),
@@ -464,8 +477,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
               onToggleThumbnails: () => setState(() => _showThumbnails = !showThumbnails),
               onTogglePanel: () => setState(() => _showPanel = !_showPanel),
               onToggleOrganize: () => _setMode(_mode == _Mode.view ? _Mode.organize : _Mode.view),
-              onUndo: _controller.undo,
-              onRedo: _controller.redo,
+              onUndo: _undo,
+              onRedo: _redo,
               onSave: docState.busy == null ? _save : null,
               onSaveAs: docState.busy == null ? _saveAs : null,
               tools: AnnotationToolButtons(
@@ -518,12 +531,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
           IconButton(
             tooltip: l10n.actionUndo,
             icon: const Icon(Icons.undo),
-            onPressed: docState.canUndo ? _controller.undo : null,
+            onPressed: docState.canUndo ? _undo : null,
           ),
           IconButton(
             tooltip: l10n.actionRedo,
             icon: const Icon(Icons.redo),
-            onPressed: docState.canRedo ? _controller.redo : null,
+            onPressed: docState.canRedo ? _redo : null,
           ),
           IconButton(
             tooltip: l10n.actionSave,

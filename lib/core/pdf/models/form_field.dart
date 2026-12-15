@@ -28,6 +28,7 @@ class FormWidget {
     this.selectedIndex = -1,
     this.flags = 0,
     this.fontSize = 0,
+    this.maxLength = 0,
   });
 
   /// Kaynak belgedeki sayfa sırası (0 tabanlı).
@@ -65,17 +66,24 @@ class FormWidget {
   /// 0 = otomatik boyut.
   final double fontSize;
 
+  /// Metin alanının en fazla karakter sayısı (/MaxLen). 0 = sınırsız.
+  final int maxLength;
+
   bool get readOnly => flags & 1 != 0;
   bool get required => flags & 2 != 0;
   bool get multiline => kind == FormFieldKind.text && flags & (1 << 12) != 0;
   bool get isPassword => kind == FormFieldKind.text && flags & (1 << 13) != 0;
+
+  /// Çoklu seçimli liste (/Ff bit 22): henüz desteklenmiyor (tek seçim eklemek
+  /// eskiyi kaldırmaz; ekranda görülen ile kaydedilen farklı olurdu).
+  bool get multiSelect => kind == FormFieldKind.list && flags & (1 << 21) != 0;
 
   /// Kullanıcının doldurabileceği bir alan mı?
   bool get isFillable =>
       !readOnly &&
       switch (kind) {
         FormFieldKind.text || FormFieldKind.checkbox || FormFieldKind.radio => true,
-        FormFieldKind.combo || FormFieldKind.list => options.isNotEmpty,
+        FormFieldKind.combo || FormFieldKind.list => options.isNotEmpty && !multiSelect,
         _ => false,
       };
 
@@ -127,22 +135,30 @@ class FormInfo {
 /// Sayfa / açıklama sırası, düzenleme yapılmadan ÖNCEKİ ana belgeye göredir.
 @immutable
 sealed class FormFieldEdit {
-  const FormFieldEdit(this.pageIndex, this.annotIndex);
+  const FormFieldEdit(this.pageIndex, this.annotIndex, {this.relatedWidgets = const []});
 
   final int pageIndex;
   final int annotIndex;
+
+  /// Aynı alanın TÜM widget'ları (sayfa, açıklama sırası): değer yazılırken hepsinin
+  /// sayfası yüklü olmalı ki PDFium her sayfadaki görünümü yeniden üretsin; aynı adla
+  /// ayrı ayrı yazılmış (kusurlu) alanlarda /V de hepsine yazılır.
+  final List<(int, int)> relatedWidgets;
+
+  /// [relatedWidgets]'ın sayfaları.
+  List<int> get relatedPages => ({for (final (page, _) in relatedWidgets) page}.toList()..sort());
 }
 
 /// Metin alanının içeriğini değiştir.
 final class SetTextEdit extends FormFieldEdit {
-  const SetTextEdit(super.pageIndex, super.annotIndex, this.text);
+  const SetTextEdit(super.pageIndex, super.annotIndex, this.text, {super.relatedWidgets});
 
   final String text;
 }
 
 /// Kutu / radyo widget'ına tıkla (işaret durumunu değiştirir).
 final class ToggleEdit extends FormFieldEdit {
-  const ToggleEdit(super.pageIndex, super.annotIndex, {required this.wantChecked});
+  const ToggleEdit(super.pageIndex, super.annotIndex, {required this.wantChecked, super.relatedWidgets});
 
   /// İstenen son durum (zaten öyleyse dokunulmaz).
   final bool wantChecked;
@@ -150,7 +166,7 @@ final class ToggleEdit extends FormFieldEdit {
 
 /// Açılır liste / listede [optionIndex] seçeneğini seç.
 final class SelectOptionEdit extends FormFieldEdit {
-  const SelectOptionEdit(super.pageIndex, super.annotIndex, this.optionIndex);
+  const SelectOptionEdit(super.pageIndex, super.annotIndex, this.optionIndex, {super.relatedWidgets});
 
   final int optionIndex;
 }
@@ -163,22 +179,25 @@ List<FormFieldEdit> formEditsFor(FormInfo info, Map<String, String> values) {
     final widgets = info.byName(name).where((w) => w.isFillable).toList();
     if (widgets.isEmpty || value == info.originalValue(name)) continue;
     final first = widgets.first;
+    final related = [for (final w in info.byName(name)) (w.pageIndex, w.annotIndex)];
     switch (first.kind) {
       case FormFieldKind.text:
-        edits.add(SetTextEdit(first.pageIndex, first.annotIndex, value));
+        edits.add(SetTextEdit(first.pageIndex, first.annotIndex, value, relatedWidgets: related));
       case FormFieldKind.checkbox || FormFieldKind.radio:
         if (value == kFormOff) {
           // İşaretli olanı kaldır.
           for (final w in widgets.where((w) => w.checked)) {
-            edits.add(ToggleEdit(w.pageIndex, w.annotIndex, wantChecked: false));
+            edits.add(ToggleEdit(w.pageIndex, w.annotIndex, wantChecked: false, relatedWidgets: related));
           }
         } else {
           final target = widgets.where((w) => w.exportValue == value).firstOrNull;
-          if (target != null) edits.add(ToggleEdit(target.pageIndex, target.annotIndex, wantChecked: true));
+          if (target != null) {
+            edits.add(ToggleEdit(target.pageIndex, target.annotIndex, wantChecked: true, relatedWidgets: related));
+          }
         }
       case FormFieldKind.combo || FormFieldKind.list:
         final index = first.options.indexOf(value);
-        if (index >= 0) edits.add(SelectOptionEdit(first.pageIndex, first.annotIndex, index));
+        if (index >= 0) edits.add(SelectOptionEdit(first.pageIndex, first.annotIndex, index, relatedWidgets: related));
       default:
         break;
     }

@@ -5,7 +5,9 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../annotate/application/editor_tools.dart';
 import '../../../annotate/presentation/page_overlay_layer.dart';
+import '../../../forms/application/form_providers.dart';
 import '../../../forms/presentation/form_field_layer.dart';
+import '../editor_screen.dart' show isTypingInTextField;
 import 'viewer_state.dart';
 
 /// Belgenin kaydırılabilir, yakınlaştırılabilir ana görünümü (pdfrx PdfViewer)
@@ -49,8 +51,15 @@ class PdfCanvas extends ConsumerWidget {
         textSelectionParams: PdfTextSelectionParams(enabled: tool == EditorTool.select && !hasSelection),
         onPageChanged: (pageNumber) => viewer.currentPage.value = pageNumber,
         onViewerReady: (document, controller) => viewer.currentPage.value ??= 1,
-        // Boş alana dokununca seçimi kaldır.
+        // Bir metin alanına yazılırken Boşluk, oklar, Home/End, Ctrl+A/C görüntüleyiciye değil
+        // alana gider (false = görüntüleyici tuşu işlemez).
+        onKey: (params, key, isRealKeyPress) => isTypingInTextField() ? false : null,
+        // Boş alana dokununca seçimi kaldır ve yerinde form düzenlemesini bitir.
         onGeneralTap: (context, controller, details) {
+          if (details.type == PdfViewerGeneralTapType.tap && ref.read(formEditingProvider) != null) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            ref.read(formEditingProvider.notifier).stop();
+          }
           if (details.type == PdfViewerGeneralTapType.tap && hasSelection) {
             ref.read(overlaySelectionProvider.notifier).clear();
             return true;

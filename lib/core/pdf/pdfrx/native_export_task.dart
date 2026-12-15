@@ -139,54 +139,82 @@ class NativeExportTask extends BackgroundWorkerTask<String?> {
     final info = calloc<FPDF_FORMFILLINFO>();
     info.ref.version = 1;
     final form = pdfium.FPDFDOC_InitFormFillEnvironment(_d, info);
+    // Aynı alanın widget'ları başka sayfalardaysa o sayfalar da yüklenir: PDFium yalnızca
+    // yüklü sayfalardaki widget'ların görünümünü yeniden üretir.
+    final loaded = <int, FPDF_PAGE>{};
     try {
       if (form == ffi.nullptr) return;
-      // Aynı sayfadaki düzenlemeler tek yüklemede yapılır.
-      final byPage = <int, List<FormFieldEdit>>{};
+      final count = pdfium.FPDF_GetPageCount(_d);
       for (final edit in job.formEdits) {
-        (byPage[edit.pageIndex] ??= []).add(edit);
+        for (final index in {edit.pageIndex, ...edit.relatedPages}) {
+          if (index < 0 || index >= count || loaded.containsKey(index)) continue;
+          final page = pdfium.FPDF_LoadPage(_d, index);
+          if (page == ffi.nullptr) continue;
+          pdfium.FORM_OnAfterLoadPage(page, form);
+          loaded[index] = page;
+        }
       }
-      for (final MapEntry(key: pageIndex, value: edits) in byPage.entries) {
-        _fillPage(form, pageIndex, edits);
+      for (final edit in job.formEdits) {
+        final page = loaded[edit.pageIndex];
+        if (page == null) continue;
+        _applyEdit(form, page, edit);
+        if (edit is SetTextEdit) _syncDuplicateValues(loaded, edit);
       }
     } finally {
+      for (final page in loaded.values) {
+        if (form != ffi.nullptr) pdfium.FORM_OnBeforeClosePage(page, form);
+        pdfium.FPDF_ClosePage(page);
+      }
       if (form != ffi.nullptr) pdfium.FPDFDOC_ExitFormFillEnvironment(form);
       calloc.free(info);
     }
   }
 
-  void _fillPage(FPDF_FORMHANDLE form, int pageIndex, List<FormFieldEdit> edits) {
-    final page = pdfium.FPDF_LoadPage(_d, pageIndex);
-    if (page == ffi.nullptr) return;
-    pdfium.FORM_OnAfterLoadPage(page, form);
+  /// Aynı adla AYRI ayrı yazılmış alanlar (kusurlu ama yaygın): PDFium değeri yalnızca
+  /// birinin /V'sine yazar; kendi /V'si olan diğer widget'lara da yazılır (eski değer kalmasın).
+  void _syncDuplicateValues(Map<int, FPDF_PAGE> loaded, SetTextEdit edit) {
+    final key = 'V'.toNativeUtf8();
+    final value = toWide(edit.text);
     try {
-      for (final edit in edits) {
-        final annot = pdfium.FPDFPage_GetAnnot(page, edit.annotIndex);
+      for (final (pageIndex, annotIndex) in edit.relatedWidgets) {
+        if (pageIndex == edit.pageIndex && annotIndex == edit.annotIndex) continue;
+        final page = loaded[pageIndex];
+        if (page == null) continue;
+        final annot = pdfium.FPDFPage_GetAnnot(page, annotIndex);
         if (annot == ffi.nullptr) continue;
-        try {
-          switch (edit) {
-            case SetTextEdit(:final text):
-              if (pdfium.FORM_SetFocusedAnnot(form, annot) == 0) continue;
-              pdfium.FORM_SelectAllText(form, page);
-              final wide = toWide(text);
-              pdfium.FORM_ReplaceSelection(form, page, wide);
-              calloc.free(wide);
-            case ToggleEdit(:final wantChecked):
-              if ((pdfium.FPDFAnnot_IsChecked(form, annot) != 0) == wantChecked) continue;
-              _clickCenter(form, page, annot);
-            case SelectOptionEdit(:final optionIndex):
-              if (pdfium.FORM_SetFocusedAnnot(form, annot) == 0) continue;
-              pdfium.FORM_SetIndexSelected(form, page, optionIndex, 1);
-          }
-          // Odak bırakılınca değer alana işlenir ve görünüm (appearance) yeniden üretilir.
-          pdfium.FORM_ForceToKillFocus(form);
-        } finally {
-          pdfium.FPDFPage_CloseAnnot(annot);
+        if (pdfium.FPDFAnnot_HasKey(annot, key.cast()) != 0) {
+          pdfium.FPDFAnnot_SetStringValue(annot, key.cast(), value);
         }
+        pdfium.FPDFPage_CloseAnnot(annot);
       }
     } finally {
-      pdfium.FORM_OnBeforeClosePage(page, form);
-      pdfium.FPDF_ClosePage(page);
+      calloc.free(key);
+      calloc.free(value);
+    }
+  }
+
+  void _applyEdit(FPDF_FORMHANDLE form, FPDF_PAGE page, FormFieldEdit edit) {
+    final annot = pdfium.FPDFPage_GetAnnot(page, edit.annotIndex);
+    if (annot == ffi.nullptr) return;
+    try {
+      switch (edit) {
+        case SetTextEdit(:final text):
+          if (pdfium.FORM_SetFocusedAnnot(form, annot) == 0) return;
+          pdfium.FORM_SelectAllText(form, page);
+          final wide = toWide(text);
+          pdfium.FORM_ReplaceSelection(form, page, wide);
+          calloc.free(wide);
+        case ToggleEdit(:final wantChecked):
+          if ((pdfium.FPDFAnnot_IsChecked(form, annot) != 0) == wantChecked) return;
+          _clickCenter(form, page, annot);
+        case SelectOptionEdit(:final optionIndex):
+          if (pdfium.FORM_SetFocusedAnnot(form, annot) == 0) return;
+          pdfium.FORM_SetIndexSelected(form, page, optionIndex, 1);
+      }
+      // Odak bırakılınca değer alana işlenir ve görünüm (appearance) yeniden üretilir.
+      pdfium.FORM_ForceToKillFocus(form);
+    } finally {
+      pdfium.FPDFPage_CloseAnnot(annot);
     }
   }
 

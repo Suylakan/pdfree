@@ -71,7 +71,7 @@ Future<bool> _saveAs(WidgetRef ref, BuildContext context, {bool encryptionConfir
   if (identical(controller.session, exported)) {
     // Masaüstünde yeni dosyayla çalışmaya devam et; mobilde yalnızca "kaydedildi" say.
     if (!_isMobile && uri.scheme == 'file') {
-      final failure = await controller.openSaved(uri.toFilePath());
+      final failure = await controller.switchToSaved(uri.toFilePath(), exported);
       if (context.mounted) _report(context, failure, success: l10n.savedMessage);
       return failure == null;
     }

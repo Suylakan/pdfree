@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:pdfium_flutter/pdfium_flutter.dart' show FPDF_DOCUMENT;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../errors/app_failure.dart';
@@ -71,6 +72,17 @@ class PdfrxPdfEngine implements PdfEngine {
     // Kalan sayfaların ölçülerini arka planda yükle (güvenli, tekrar çağrılabilir).
     unawaited(document.loadPagesProgressively());
 
+    // Sahip şifresiyle mi açıldı? (Tam izinler ≠ kullanıcı izinleri)
+    var ownerAccess = false;
+    if (document.isEncrypted && given != null && given!.isNotEmpty) {
+      try {
+        final (all, user) = await document.useNativeDocumentHandle(_permissionPair);
+        ownerAccess = all != user;
+      } catch (_) {
+        // Bilinemiyorsa kullanıcı şifresi sayılır.
+      }
+    }
+
     final id = 'src-${_nextId++}';
     _documents[id] = document;
     // Kaydederken dosya diskten bağımsız olarak yeniden açılır; şifre yalnızca bellekte.
@@ -83,6 +95,7 @@ class PdfrxPdfEngine implements PdfEngine {
       pageCount: document.pages.length,
       isEncrypted: document.isEncrypted,
       fileSize: fileSize,
+      ownerAccess: ownerAccess,
     );
   }
 
@@ -356,6 +369,12 @@ class PdfrxPdfEngine implements PdfEngine {
       // Silinemezse sorun değil; klasör yalnızca bu kullanıcıya açık.
     }
   }
+}
+
+/// (Sahip izinleriyle görülen izinler, yalnızca kullanıcı izinleri) — PDFium worker'ında.
+(int, int) _permissionPair(int handle) {
+  final doc = FPDF_DOCUMENT.fromAddress(handle);
+  return (pdfium.FPDF_GetDocPermissions(doc), pdfium.FPDF_GetDocUserPermissions(doc));
 }
 
 /// Açılan kaynağın diskteki hâli (kaydederken bağımsız olarak yeniden açmak için).
