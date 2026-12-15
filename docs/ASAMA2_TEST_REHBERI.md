@@ -31,6 +31,9 @@ bunlar kaydedince kayboluyordu.
   FPDF/TCPDF tarzı dosyalarda da), yer imleri, form alanları, erişilebilirlik etiketleri
   (/Alt metinleri) ve eski form değerleri. Paylaştığınız dosyada sildiğiniz sayfa geri getirilemez.
   Emin olunamayan durumda (çözülemeyen içerik) temizleyici dokunmaz: dosya asla bozulmaz.
+  Renk uzaylarına (PDF/A'daki DefaultRGB / DefaultCMYK dahil) hiç dokunulmaz.
+- Belge açıkken dosya başka bir uygulama tarafından değiştirilirse, karışık / bozuk dosya
+  yazmak yerine kaydetme durur ve belgeyi yeniden açmanız istenir.
 - Her kayıt, yazıldıktan sonra yeniden açılıp sayfa sayısı doğrulanır; bozuk dosya asla
   orijinalin yerine geçmez.
 - Dosya açıldıktan sonra başka bir uygulama tarafından değiştirildiyse, ekrandaki sürüm esas
@@ -47,15 +50,19 @@ ve alanlar hafifçe vurgulanır (şeritten ya da ⋮ menüsünden kapatılabilir
 - **İmza alanı:** dokunun → imza çizin ya da kayıtlı imzayı seçin → imza alana sığdırılır.
 - Her değişiklik geri alınabilir (**Ctrl+Z / Ctrl+Y**). Kaydedince değerler PDF'in **kendi
   form alanlarına** yazılır (görünümleri PDFium üretir): dosya Acrobat'ta da doldurulmuş
-  görünür ve hâlâ düzenlenebilir.
+  görünür ve hâlâ düzenlenebilir. Birden çok sayfada tekrarlanan alan (ör. her sayfanın
+  başındaki "Ad Soyad") her sayfada güncellenir.
+- Yazarken sayfayı kaydırabilir / yakınlaştırabilirsiniz, alan açık kalır; Boşluk ve oklar
+  alana gider. Alanın karakter sınırı (/MaxLen) yazarken de uygulanır.
+- Karma (AcroForm + XFA) devlet / vergi formları da doldurulur; kaydederken eski XFA verisi atılır.
 
 **Nasıl test edilir:** Bir başvuru formu açın, birkaç alan doldurun, kutu işaretleyin,
 kaydedin; dosyayı Edge/Acrobat'ta açıp değerleri ve alanların hâlâ düzenlenebildiğini görün.
 Sonra PDFree'de yeniden açın: değerler formdan okunur.
 
 **Sınırlar:** Yalnızca ana belgenin alanları doldurulur (birleştirilen ikinci bir PDF'in
-alanları görünür ama değiştirilemez). XFA formları ve hesaplama/biçimlendirme betikleri
-(JavaScript) desteklenmez.
+alanları görünür ama değiştirilemez). Saf XFA formları, çoklu seçimli listeler ve
+hesaplama/biçimlendirme betikleri (JavaScript) desteklenmez.
 
 ## 12. Şifre ekleme / kaldırma
 
@@ -65,6 +72,9 @@ Başlıkta 🔒 simgesi görünür. **Şifreyi değiştir / kaldır** aynı men�
 - Şifreli bir PDF açtıysanız, kaydettiğinizde **aynı şifreyle korunmaya devam eder**
   (Aşama 1'de şifresiz kaydediliyordu). Korumayı kaldırmak için "Şifreyi kaldır" deyip kaydedin.
 - Şifre yalnızca bellekte tutulur; hiçbir yere yazılmaz.
+- Belgeyi **sahip şifresiyle** açtıysanız, o şifre kaydedilen kopyanın açılış şifresi
+  yapılmaz (asıl kullanıcı şifresini bilenler dışarıda kalmasın); kaydederken "şifresiz
+  olacak" uyarısı çıkar, isterseniz yeni şifre koyarsınız.
 - Şifreleme bir nedenle yapılamazsa dosya **hiç kaydedilmez** (asla sessizce şifresiz kaydedilmez).
 
 **Nasıl test edilir:** Bir belgeye şifre koyup "Farklı kaydet" ile kaydedin; Edge/Acrobat'ta
@@ -105,7 +115,10 @@ Dengeli → boyut farkını görün → kaydedip başka okuyucuda açın.
   işaretleme, imza vb. eklenebilir. "Kaydet" yeri sorar. Kaydetmeden kapatırsanız
   uyarılırsınız; geçici dosyalar silinir.
 - JPEG fotoğraflar yeniden sıkıştırılmadan (kalite kaybı olmadan) gömülür; telefonun yan
-  çektiği fotoğraflar doğru yönde yerleşir.
+  çektiği fotoğraflar doğru yönde yerleşir. **Konum (GPS), cihaz bilgisi gibi üst veriler
+  PDF'e konmaz.** iPhone (HEIC) fotoğrafları JPEG'e çevrilir; kırpma ekranında da açılır.
+- Kamera çekimleri uygulamanın özel geçici klasöründe tutulur; uygulama beklenmedik
+  kapanırsa bir sonraki açılışta silinir.
 
 **Nasıl test edilir:** Masaüstünde 3–4 fotoğraf sürükleyip bırakın, birini döndürün, birini
 kırpın, "PDF oluştur" → düzenleyicide kontrol edip kaydedin. Telefonda "Belge tara" ile bir
@@ -124,7 +137,7 @@ klasöre kaydedin → resimleri açıp işaretlemelerin göründüğünü kontro
 
 ## Doğrulama
 
-- `flutter test`: 269 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
+- `flutter test`: 282 test (gerçek PDFium ile kaydetme, form doldurma, AES-256 şifreleme,
   silinen sayfa/eski form değeri artığı kalmaması, sıkıştırma, resimden PDF, tarama işleme).
 - `integration_test/app_flow_test.dart` (Windows, gerçek pencere): Aşama 1 senaryosu,
   formu arayüzden doldurup kaydetme ve resimlerden PDF oluşturma.
