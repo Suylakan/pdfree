@@ -82,8 +82,8 @@ void main() {
           sourceId: source.id,
           sourceIndex: 0,
           ops: [
-            const MarkupOp(kind: MarkupKind.highlight, rects: [Rect.fromLTWH(50, 50, 120, 14)], color: 0xFFFFEB3B),
-            const MarkupOp(kind: MarkupKind.underline, rects: [Rect.fromLTWH(50, 80, 120, 14)], color: 0xFF2196F3),
+            const MarkupOp(kind: MarkupKind.highlight, lines: [MarkupLine(Rect.fromLTWH(50, 50, 120, 14))], color: 0xFFFFEB3B),
+            const MarkupOp(kind: MarkupKind.underline, lines: [MarkupLine(Rect.fromLTWH(50, 80, 120, 14))], color: 0xFF2196F3),
             const InkOp(
               strokes: [
                 [Offset(60, 200), Offset(90, 220), Offset(120, 200)],

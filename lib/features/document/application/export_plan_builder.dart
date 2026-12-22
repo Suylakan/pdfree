@@ -101,8 +101,8 @@ class ExportPlanBuilder {
 
   Future<ExportOp?> _toOp(EditSession session, PageRef page, PageOverlay overlay) async {
     switch (overlay) {
-      case MarkupOverlay(:final kind, :final rects, :final color):
-        return MarkupOp(kind: kind, rects: rects, color: color);
+      case MarkupOverlay(:final kind, :final lines, :final color):
+        return MarkupOp(kind: kind, lines: lines, color: color);
       case InkOverlay(:final strokes, :final color, :final width):
         return InkOp(strokes: strokes, color: color, width: width);
       case NoteOverlay(:final text, :final color):

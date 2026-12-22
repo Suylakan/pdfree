@@ -26,22 +26,65 @@ sealed class PageOverlay {
 
 enum MarkupKind { highlight, underline, strikeout }
 
-/// Metin işaretleme: vurgulama / altı çizme / üstü çizme. Her satır bir dikdörtgen.
+/// İşaretlenen tek satır: kapladığı alan ve okuma yönü.
+///
+/// [quarterTurns]: metnin, döndürülmemiş sayfada saat yönünde kaç çeyrek dönük yazıldığı
+/// (0 soldan sağa, 1 yukarıdan aşağı, 2 baş aşağı, 3 aşağıdan yukarı okunur). Yatay
+/// görünsün diye döndürülmüş sayfalardaki tablolar genellikle 1 ya da 3'tür.
+@immutable
+class MarkupLine {
+  const MarkupLine(this.rect, {this.quarterTurns = 0});
+
+  final Rect rect;
+  final int quarterTurns;
+
+  /// Metnin KENDİ yönüne göre köşeleri: sol-üst, sağ-üst, sağ-alt, sol-alt.
+  List<Offset> get corners {
+    final c = [rect.topLeft, rect.topRight, rect.bottomRight, rect.bottomLeft];
+    return [for (var i = 0; i < 4; i++) c[(i + quarterTurns) % 4]];
+  }
+
+  /// Yazının yüksekliği (okuma yönüne dik).
+  double get textHeight => quarterTurns.isOdd ? rect.width : rect.height;
+
+  /// Altı / üstü çizilirken çizgi kalınlığı.
+  double get strokeWidth => (textHeight * 0.08).clamp(0.6, 3.0);
+
+  /// Altı (metnin altında) ya da üstü (ortasında) çizilirken çizginin uçları.
+  (Offset, Offset) strokeFor(MarkupKind kind) {
+    final [topLeft, topRight, bottomRight, bottomLeft] = corners;
+    final t = kind == MarkupKind.strikeout ? 0.5 : 1 - strokeWidth / 2 / (textHeight <= 0 ? 1 : textHeight);
+    return (Offset.lerp(topLeft, bottomLeft, t)!, Offset.lerp(topRight, bottomRight, t)!);
+  }
+
+  MarkupLine shift(Offset delta) => MarkupLine(rect.shift(delta), quarterTurns: quarterTurns);
+
+  @override
+  bool operator ==(Object other) => other is MarkupLine && other.rect == rect && other.quarterTurns == quarterTurns;
+
+  @override
+  int get hashCode => Object.hash(rect, quarterTurns);
+
+  @override
+  String toString() => 'MarkupLine($rect, $quarterTurns)';
+}
+
+/// Metin işaretleme: vurgulama / altı çizme / üstü çizme (satır satır).
 final class MarkupOverlay extends PageOverlay {
-  const MarkupOverlay({required super.id, required this.kind, required this.rects, required this.color});
+  const MarkupOverlay({required super.id, required this.kind, required this.lines, required this.color});
 
   final MarkupKind kind;
-  final List<Rect> rects;
+  final List<MarkupLine> lines;
 
   /// ARGB renk.
   final int color;
 
   @override
-  Rect get bounds => rects.reduce((a, b) => a.expandToInclude(b));
+  Rect get bounds => lines.map((l) => l.rect).reduce((a, b) => a.expandToInclude(b));
 
   @override
   MarkupOverlay translate(Offset delta) =>
-      MarkupOverlay(id: id, kind: kind, rects: [for (final r in rects) r.shift(delta)], color: color);
+      MarkupOverlay(id: id, kind: kind, lines: [for (final l in lines) l.shift(delta)], color: color);
 }
 
 /// Serbest çizim (mürekkep). PDF'e düzenlenebilir "Ink" açıklaması olarak yazılır.

@@ -291,7 +291,7 @@ void main() {
     Future<double> highlightTop() async {
       await tester.dragFrom(const Offset(90, 406), const Offset(120, 0), kind: PointerDeviceKind.mouse);
       await tester.pump();
-      return firstPageOverlays(container).whereType<MarkupOverlay>().single.rects.single.top;
+      return firstPageOverlays(container).whereType<MarkupOverlay>().single.lines.single.rect.top;
     }
 
     await pumpLayer(tester, container); // 1. sayfanın metni yükleniyor (henüz bitmedi)

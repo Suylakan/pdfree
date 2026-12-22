@@ -64,7 +64,7 @@ void main() {
       const MarkupOverlay(
         id: 'h',
         kind: MarkupKind.highlight,
-        rects: [Rect.fromLTWH(40, 100, 200, 14)],
+        lines: [MarkupLine(Rect.fromLTWH(40, 100, 200, 14))],
         color: 0xFFFFEB3B,
       ),
     );

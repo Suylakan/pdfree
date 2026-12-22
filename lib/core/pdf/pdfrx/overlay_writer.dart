@@ -125,7 +125,7 @@ class OverlayWriter {
       Rect.fromPoints(toPdf(pageRect.topLeft), toPdf(pageRect.bottomRight));
 
   void _addMarkup(FPDF_PAGE page, MarkupOp op, Offset Function(Offset) toPdf) {
-    if (op.rects.isEmpty) return;
+    if (op.lines.isEmpty) return;
     final subtype = switch (op.kind) {
       MarkupKind.highlight => FPDF_ANNOT_HIGHLIGHT,
       MarkupKind.underline => FPDF_ANNOT_UNDERLINE,
@@ -137,29 +137,48 @@ class OverlayWriter {
       // Vurgulama görünümü "çarpma" karışımıyla çizilir; tam opak renk kullanılır.
       _setColor(annot, op.color, alpha: 255);
       final quad = calloc<FS_QUADPOINTSF>();
-      var bounds = _pdfRectOf(op.rects.first, toPdf);
-      for (final rect in op.rects) {
-        final tl = toPdf(rect.topLeft);
-        final br = toPdf(rect.bottomRight);
-        // Sıra: sol-üst, sağ-üst, sol-alt, sağ-alt (Acrobat ile uyumlu)
+      var bounds = _pdfRectOf(op.lines.first.rect, toPdf);
+      for (final line in op.lines) {
+        final [tl, tr, br, bl] = [for (final c in line.corners) toPdf(c)];
+        // Sıra, METNİN yönüne göre: sol-üst, sağ-üst, sol-alt, sağ-alt (Acrobat ile uyumlu;
+        // görüntüleyiciler çizgiyi 3. ve 4. köşe arasına koyar).
         quad.ref
           ..x1 = tl.dx
           ..y1 = tl.dy
-          ..x2 = br.dx
-          ..y2 = tl.dy
-          ..x3 = tl.dx
-          ..y3 = br.dy
+          ..x2 = tr.dx
+          ..y2 = tr.dy
+          ..x3 = bl.dx
+          ..y3 = bl.dy
           ..x4 = br.dx
           ..y4 = br.dy;
         _p.FPDFAnnot_AppendAttachmentPoints(annot, quad);
-        bounds = bounds.expandToInclude(_pdfRectOf(rect, toPdf));
+        bounds = bounds.expandToInclude(_pdfRectOf(line.rect, toPdf));
       }
       calloc.free(quad);
       _setRect(annot, bounds);
+      if (op.kind != MarkupKind.highlight) _setStrokeAppearance(annot, op, toPdf);
       _p.FPDFAnnot_SetFlags(annot, FPDF_ANNOT_FLAG_PRINT);
     } finally {
       _p.FPDFPage_CloseAnnot(annot);
     }
+  }
+
+  /// Altı / üstü çizgilerinin görünümü (/AP). Yazılmazsa PDFium tabanlı görüntüleyiciler
+  /// köşe sırasına bakmadan çizgiyi hep kutunun alt kenarına YATAY koyar; dikey yazılmış
+  /// metinde yanlış yerde kalır. Dikdörtgen (/Rect = /BBox) önceden ayarlanmış olmalı.
+  void _setStrokeAppearance(FPDF_ANNOTATION annot, MarkupOp op, Offset Function(Offset) toPdf) {
+    String n(double v) => v.toStringAsFixed(3);
+    String c(int shift) => n(((op.color >> shift) & 0xFF) / 255);
+    final content = StringBuffer('q ${c(16)} ${c(8)} ${c(0)} RG');
+    for (final line in op.lines) {
+      final (from, to) = line.strokeFor(op.kind);
+      final (a, b) = (toPdf(from), toPdf(to));
+      content.write(' ${n(line.strokeWidth)} w ${n(a.dx)} ${n(a.dy)} m ${n(b.dx)} ${n(b.dy)} l S');
+    }
+    content.write(' Q');
+    final value = _wide(content.toString());
+    _p.FPDFAnnot_SetAP(annot, FPDF_ANNOT_APPEARANCEMODE_NORMAL, value);
+    calloc.free(value);
   }
 
   void _addInk(FPDF_PAGE page, InkOp op, Offset Function(Offset) toPdf) {

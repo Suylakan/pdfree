@@ -379,8 +379,8 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
           width: settings.inkWidth,
         );
       } else if (tool.isMarkup && _dragStart != null) {
-        final rects = markupRectsForDrag(_charRects ?? const [], _dragStart!, current);
-        _draft = MarkupOverlay(id: 'draft', kind: _kindOf(tool), rects: rects, color: settings.colorFor(tool));
+        final lines = markupLinesForDrag(_charRects ?? const [], _dragStart!, current);
+        _draft = MarkupOverlay(id: 'draft', kind: _kindOf(tool), lines: lines, color: settings.colorFor(tool));
       }
     });
   }
@@ -399,10 +399,10 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
     final id = newId('o');
     final overlay = switch (draft) {
       InkOverlay() => InkOverlay(id: id, strokes: draft.strokes, color: draft.color, width: draft.width),
-      MarkupOverlay() when draft.rects.every((r) => r.width > 1 && r.height > 1) => MarkupOverlay(
+      MarkupOverlay() when draft.lines.every((l) => l.rect.width > 1 && l.rect.height > 1) => MarkupOverlay(
         id: id,
         kind: draft.kind,
-        rects: draft.rects,
+        lines: draft.lines,
         color: draft.color,
       ),
       _ => null,

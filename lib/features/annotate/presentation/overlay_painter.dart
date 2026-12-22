@@ -133,27 +133,25 @@ class OverlayPainter extends CustomPainter {
 
   void _paintMarkup(Canvas canvas, MarkupOverlay m) {
     final color = Color(m.color);
-    for (final rect in m.rects) {
-      final r = geometry.rectToView(rect);
+    for (final line in m.lines) {
       switch (m.kind) {
         case MarkupKind.highlight:
           // Fosforlu kalem etkisi: alttaki metni karartmadan renklendir.
           canvas.drawRect(
-            r,
+            geometry.rectToView(line.rect),
             Paint()
               ..color = color.withValues(alpha: 0.45)
               ..blendMode = BlendMode.multiply,
           );
         case MarkupKind.underline || MarkupKind.strikeout:
-          // Çizgi, sayfanın dönüşüne göre metnin altında/ortasında kalmalı: sayfa koordinatında hesapla.
-          final thickness = (rect.height * 0.08).clamp(0.6, 3.0);
-          final y = m.kind == MarkupKind.underline ? rect.bottom - thickness / 2 : rect.center.dy;
+          // Çizgi, sayfa nasıl dönük olursa olsun metnin altında / ortasında: sayfa koordinatında.
+          final (from, to) = line.strokeFor(m.kind);
           canvas.drawLine(
-            geometry.toView(Offset(rect.left, y)),
-            geometry.toView(Offset(rect.right, y)),
+            geometry.toView(from),
+            geometry.toView(to),
             Paint()
               ..color = color
-              ..strokeWidth = thickness * geometry.scale,
+              ..strokeWidth = line.strokeWidth * geometry.scale,
           );
       }
     }

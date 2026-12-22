@@ -3,10 +3,10 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../models/form_field.dart';
-import '../models/page_overlay.dart' show MarkupKind;
+import '../models/page_overlay.dart' show MarkupKind, MarkupLine;
 import '../text_lines.dart';
 
-export '../models/page_overlay.dart' show MarkupKind;
+export '../models/page_overlay.dart' show MarkupKind, MarkupLine;
 
 /// Görüntü sıkıştırma seviyesi (kayıpsız temizlik her kayıtta yapılır).
 enum CompressionLevel { none, high, balanced, small }
@@ -73,10 +73,10 @@ sealed class ExportOp {
 
 /// Vurgulama / altı çizme / üstü çizme açıklaması (PDF annotation, düzenlenebilir).
 final class MarkupOp extends ExportOp {
-  const MarkupOp({required this.kind, required this.rects, required this.color});
+  const MarkupOp({required this.kind, required this.lines, required this.color});
 
   final MarkupKind kind;
-  final List<Rect> rects;
+  final List<MarkupLine> lines;
   final int color;
 }
 
