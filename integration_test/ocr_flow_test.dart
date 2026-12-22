@@ -13,6 +13,8 @@ import 'package:pdfree/features/document/application/document_controller.dart';
 import 'package:pdfree/features/home/presentation/home_screen.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../test/helpers/window_focus.dart';
+
 /// Uçtan uca: yalnızca resimden oluşan (metinsiz) PDF → Metni tanı → Üzerine yaz →
 /// kaydedilen dosyada Türkçe metin aranabilir / çıkarılabilir.
 void main() {
@@ -56,6 +58,7 @@ void main() {
   }
 
   testWidgets('metinsiz PDF: Metni tanı → kaydet → aranabilir', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_ocr_');
     final path = (await tester.runAsync(() => scannedPdf(dir)))!;

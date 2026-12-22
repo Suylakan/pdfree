@@ -18,6 +18,8 @@ import 'package:pdfree/features/edit_text/presentation/text_edit_layer.dart';
 import 'package:pdfree/features/home/presentation/home_screen.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../test/helpers/window_focus.dart';
+
 /// Uçtan uca: Metni düzenle aracı → satıra dokun → yaz → Enter → geri al / yinele →
 /// kaydet (üzerine yaz) → dosyada yeni metin, eski metin yok.
 void main() {
@@ -30,14 +32,13 @@ void main() {
   }
 
   Future<void> ctrl(WidgetTester tester, LogicalKeyboardKey key) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(key);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
   }
 
   testWidgets('metni düzenle: satıra dokun → yaz → kaydet', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_edit_');
     final path = '${dir.path}/sozlesme.pdf';
@@ -139,6 +140,7 @@ void main() {
   });
 
   testWidgets('Enter\'a basmadan kaydetmek, kaydırmak, geri almak yazılanı kaybettirmez', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_edit2_');
     final path = '${dir.path}/fatura.pdf';

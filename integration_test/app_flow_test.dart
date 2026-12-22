@@ -20,6 +20,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../test/helpers/pdf_fixtures.dart';
+import '../test/helpers/window_focus.dart';
 
 /// Gerçek uygulamayı gerçek pencerede ve gerçek PDFium ile süren uçtan uca senaryo.
 void main() {
@@ -32,17 +33,15 @@ void main() {
     }
   }
 
-  /// Ctrl+[key]. Test penceresi arka plana düşerse Flutter masaüstünde klavye odağını
-  /// askıya alır (kısayollar kaybolur); önce uygulamayı "ön planda" bildirip odağı geri yükle.
+  /// Ctrl+[key].
   Future<void> ctrl(WidgetTester tester, LogicalKeyboardKey key) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(key);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
   }
 
   testWidgets('aç → çiz → geri al → sayfa döndür → metin ekle → üzerine kaydet', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_');
     final path = await writeTestPdf(dir, name: 'senaryo.pdf', pageCount: 3);
@@ -125,6 +124,7 @@ void main() {
   });
 
   testWidgets('form: alana tıkla → yaz → kutuyu işaretle → geri al / yinele → kaydet', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_form_');
     final form = pw.Document()
@@ -203,6 +203,7 @@ void main() {
   });
 
   testWidgets('resimlerden PDF: resim ekle → döndür → PDF oluştur → adsız belge düzenleyicide', (tester) async {
+    ignoreWindowFocusChanges(tester);
     await pdfrxFlutterInitialize();
     final dir = Directory.systemTemp.createTempSync('pdfree_it_img_');
     final paths = <String>[];
