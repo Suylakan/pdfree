@@ -5,15 +5,24 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'ocr_processing.dart';
+
+/// Kullanıcı OCR'dan vazgeçti.
+class OcrCancelled implements Exception {
+  const OcrCancelled();
+}
 
 /// Cihaz üzerinde OCR (PaddleOCR: PP-OCRv5 mobil algılama + PP-OCRv6 small tanıma, ONNX Runtime).
 ///
 /// Hiçbir veri cihazdan çıkmaz. Modeller uygulamaya gömülüdür (assets/ocr/).
 abstract interface class OcrEngine {
   /// [rgba] resmindeki metin satırlarını okuma sırasıyla döndürür (konumlar piksel).
-  Future<List<OcrLine>> recognize(Uint8List rgba, int width, int height);
+  ///
+  /// [shouldStop] adımlar arasında sorulur; `true` dönerse [OcrCancelled] atılır.
+  Future<List<OcrLine>> recognize(Uint8List rgba, int width, int height, {bool Function()? shouldStop});
 
   Future<void> dispose();
 }
@@ -40,87 +49,144 @@ class PaddleOcrEngine implements OcrEngine {
   List<String>? _dict;
   Future<void>? _loading;
 
-  Future<void> _ensureLoaded() => _loading ??= () async {
-    final ort = OnnxRuntime();
-    _det = await ort.createSessionFromAsset(detModel);
-    _rec = recModelFile == null ? await ort.createSessionFromAsset(recModel) : await ort.createSession(recModelFile!);
-    final text = dictFile == null ? await rootBundle.loadString(dictAsset) : await File(dictFile!).readAsString();
-    _dict = text.split('\n').where((c) => c.isNotEmpty).toList();
-  }();
+  /// Tek seferde istenen tanıma çıktısı. Android / iOS'ta veri platform kanalından birkaç
+  /// kopyayla geçer; düşük bellekli telefonda taşmasın diye küçük tutulur.
+  static final int _maxBatchBytes = Platform.isAndroid || Platform.isIOS ? 8 << 20 : 32 << 20;
+
+  Future<void> _ensureLoaded() => _loading ??= _load();
+
+  /// Başarısız yükleme saklanmaz (ör. disk doluydu): sonraki denemede baştan başlar.
+  Future<void> _load() async {
+    try {
+      final ort = OnnxRuntime();
+      _det = await ort.createSession(await _extractModel(detModel));
+      _rec = await ort.createSession(recModelFile ?? await _extractModel(recModel));
+      final text = dictFile == null ? await rootBundle.loadString(dictAsset) : await File(dictFile!).readAsString();
+      _dict = text.split('\n').where((c) => c.isNotEmpty).toList();
+    } catch (_) {
+      _loading = null;
+      await _closeSessions();
+      rethrow;
+    }
+  }
+
+  /// Modeli uygulamanın önbellek klasörüne çıkarır. Ad modelin boyunu da içerir: güncellenen
+  /// model eskisinin yerine kullanılsın, yarım kalmış dosya yeniden yazılsın.
+  static Future<String> _extractModel(String asset) async {
+    final data = await rootBundle.load(asset);
+    final dir = Directory(p.join((await getApplicationCacheDirectory()).path, 'ocr'));
+    await dir.create(recursive: true);
+    final file = File(p.join(dir.path, '${data.lengthInBytes}-${p.basename(asset)}'));
+    if (!await file.exists() || await file.length() != data.lengthInBytes) {
+      final part = File('${file.path}.part');
+      await part.writeAsBytes(Uint8List.sublistView(data), flush: true);
+      await part.rename(file.path);
+    }
+    return file.path;
+  }
+
+  Future<void> _closeSessions() async {
+    final sessions = [_det, _rec];
+    _det = null;
+    _rec = null;
+    _dict = null;
+    for (final session in sessions) {
+      try {
+        await session?.close();
+      } catch (_) {
+        // Kapatılamayan oturum yeni yüklemeyi engellemesin.
+      }
+    }
+  }
+
+  /// Modeli çalıştırır; ilk çıktıyı ve boyutlarını döndürür. Yerel bellek hatada da bırakılır.
+  static Future<(Float32List, List<int>)> _run(OrtSession session, Float32List data, List<int> shape) async {
+    final input = await OrtValue.fromList(data, shape);
+    final Map<String, OrtValue> outputs;
+    try {
+      outputs = await session.run({session.inputNames.first: input});
+    } finally {
+      await input.dispose();
+    }
+    try {
+      final value = outputs.values.first;
+      final flat = await value.asFlattenedList();
+      return (flat is Float32List ? flat : Float32List.fromList(flat.cast<double>()), value.shape);
+    } finally {
+      for (final value in outputs.values) {
+        await value.dispose();
+      }
+    }
+  }
 
   @override
-  Future<List<OcrLine>> recognize(Uint8List rgba, int width, int height) async {
+  Future<List<OcrLine>> recognize(Uint8List rgba, int width, int height, {bool Function()? shouldStop}) async {
+    void checkCancelled() {
+      if (shouldStop?.call() ?? false) throw const OcrCancelled();
+    }
+
     await _ensureLoaded();
+    checkCancelled();
     final det = _det!;
     final rec = _rec!;
     final dict = _dict!;
-    final longSide = detLongSide;
 
     // 1) Algılama: ön işlem arka planda, çıkarım ONNX Runtime'ın yerel iş parçacığında.
-    final input = await _detInputInBackground(rgba, width, height, longSide);
-    final detIn = await OrtValue.fromList(input.data, [1, 3, input.height, input.width]);
-    final detOut = await det.run({det.inputNames.first: detIn});
-    await detIn.dispose();
-    final probValue = detOut.values.first;
-    final probList = await probValue.asFlattenedList();
-    for (final v in detOut.values) {
-      await v.dispose();
-    }
-    final prob = probList is Float32List ? probList : Float32List.fromList(probList.cast<double>());
+    final input = await _detInputInBackground(rgba, width, height, detLongSide);
+    final (prob, _) = await _run(det, input.data, [1, 3, input.height, input.width]);
     final boxes = await _detectInBackground(prob, input.width, input.height, input.scaleX, input.scaleY);
     if (boxes.isEmpty) return const [];
+    checkCancelled();
 
-    // 2) Satırları kırp (arka planda), benzer en-boy oranlarını birlikte tanı.
-    final quads = [for (final b in boxes) b.points];
-    final crops = await _cropInBackground(rgba, width, height, quads);
+    // 2) Satırları kırp (arka planda), benzer en-boy oranlarını birlikte tanı. Dikey
+    //    satırların birden çok okuma yönü denenir.
+    final crops = await _cropInBackground(rgba, width, height, [for (final b in boxes) b.points]);
     final order = List<int>.generate(crops.length, (i) => i)
-      ..sort((a, b) => (crops[a].width / crops[a].height).compareTo(crops[b].width / crops[b].height));
-    final classes = dict.length + 2;
-    final texts = List<({String text, double confidence})?>.filled(crops.length, null);
-    for (final batch in planRecBatches([for (final i in order) crops[i]], classes: classes)) {
-      final indices = [for (final k in batch) order[k]];
-      final batchCrops = [for (final i in indices) crops[i]];
-      final input = await _recBatchInBackground(batchCrops);
-      final recIn = await OrtValue.fromList(input.data, [input.count, 3, kRecHeight, input.width]);
-      final recOut = await rec.run({rec.inputNames.first: recIn});
-      await recIn.dispose();
-      final outValue = recOut.values.first;
-      final shape = outValue.shape; // N × T × C
-      final flat = await outValue.asFlattenedList();
-      for (final v in recOut.values) {
-        await v.dispose();
-      }
-      final probs = flat is Float32List ? flat : Float32List.fromList(flat.cast<double>());
-      final decoded = ctcDecode(probs, shape[0], shape[1], shape[2], dict);
-      for (var k = 0; k < indices.length; k++) {
-        texts[indices[k]] = decoded[k];
+      ..sort((a, b) => crops[a].crop.ratio.compareTo(crops[b].crop.ratio));
+    final best = List<({String text, double confidence, List<OcrPoint> quad})?>.filled(boxes.length, null);
+    final batches = planRecBatches(
+      [for (final i in order) crops[i].crop],
+      classes: dict.length + 2,
+      maxBytes: _maxBatchBytes,
+    );
+    for (final batch in batches) {
+      checkCancelled();
+      final items = [for (final k in batch) crops[order[k]]];
+      final input = await _recBatchInBackground([for (final item in items) item.crop]);
+      final (probs, shape) = await _run(rec, input.data, [input.count, 3, kRecHeight, input.width]);
+      final decoded = await _decodeInBackground(probs, shape, dict); // çıktı: N × T × C
+      for (final (k, item) in items.indexed) {
+        final (:text, :confidence) = decoded[k];
+        if (text.isEmpty || confidence <= (best[item.box]?.confidence ?? 0)) continue;
+        best[item.box] = (text: text, confidence: confidence, quad: item.quad);
       }
     }
 
-    final kept = <int>[
-      for (var i = 0; i < boxes.length; i++)
-        if (texts[i] case final d? when d.text.isNotEmpty && d.confidence >= minConfidence) i,
+    final kept = [
+      for (final line in best)
+        if (line != null && line.confidence >= minConfidence) line,
     ];
     // Türkçe olup olmadığına sayfanın tamamına bakarak karar verilir.
-    final turkish = looksTurkish([for (final i in kept) texts[i]!.text]);
+    final turkish = looksTurkish([for (final line in kept) line.text]);
     return [
-      for (final i in kept)
+      for (final line in kept)
         OcrLine(
-          text: normalizeTurkishOcr(texts[i]!.text, turkish: turkish),
-          confidence: texts[i]!.confidence,
-          box: boxes[i].points,
+          text: normalizeTurkishOcr(line.text, turkish: turkish),
+          confidence: line.confidence,
+          box: line.quad,
         ),
     ];
   }
 
   @override
   Future<void> dispose() async {
-    await _loading;
-    await _det?.close();
-    await _rec?.close();
-    _det = null;
-    _rec = null;
+    try {
+      await _loading;
+    } catch (_) {
+      // Yüklenememişti; kapatacak bir şey yok.
+    }
     _loading = null;
+    await _closeSessions();
   }
 }
 
@@ -134,8 +200,14 @@ Future<DetInput> _detInputInBackground(Uint8List rgba, int width, int height, in
 Future<List<OcrBox>> _detectInBackground(Float32List prob, int w, int h, double scaleX, double scaleY) =>
     Isolate.run(() => detectBoxes(prob, w, h, scaleX: scaleX, scaleY: scaleY));
 
-Future<List<LineCrop>> _cropInBackground(Uint8List rgba, int width, int height, List<List<OcrPoint>> quads) =>
-    Isolate.run(() => [for (final q in quads) cropQuad(rgba, width, height, q)]);
+Future<List<OrientedCrop>> _cropInBackground(Uint8List rgba, int width, int height, List<List<OcrPoint>> quads) =>
+    Isolate.run(() => [for (final (i, q) in quads.indexed) ...orientedCrops(rgba, width, height, i, q)]);
+
+Future<List<({String text, double confidence})>> _decodeInBackground(
+  Float32List probs,
+  List<int> shape,
+  List<String> dict,
+) => Isolate.run(() => ctcDecode(probs, shape[0], shape[1], shape[2], dict));
 
 Future<RecBatch> _recBatchInBackground(List<LineCrop> crops) => Isolate.run(() => prepareRecBatch(crops));
 

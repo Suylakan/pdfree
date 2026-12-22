@@ -178,15 +178,50 @@ List<OcrBox> detectBoxes(
   return sortBoxes(boxes);
 }
 
-/// Okuma sırası: yukarıdan aşağı; aynı satırdakiler (dikey fark < 10 px) soldan sağa.
+/// Okuma sırası: yukarıdan aşağı, aynı satırdakiler soldan sağa.
+///
+/// Kutular önce satırlara toplanır (sayfanın ortanca eğimi düzeltilerek), sonra sıralanır:
+/// hafif eğik taramada da tablo sütunları karışmaz.
 List<OcrBox> sortBoxes(List<OcrBox> boxes) {
-  final sorted = [...boxes]..sort((a, b) {
-    final dy = a.top - b.top;
-    if (dy.abs() >= 10) return dy.sign.toInt();
-    return a.left.compareTo(b.left);
-  });
-  return sorted;
+  if (boxes.length < 2) return [...boxes];
+  final angles = [
+    for (final b in boxes)
+      if (_side(b.points[0], b.points[1]) >= _side(b.points[0], b.points[3]))
+        math.atan2(b.points[1].y - b.points[0].y, b.points[1].x - b.points[0].x),
+  ]..sort();
+  final angle = angles.isEmpty ? 0.0 : angles[angles.length ~/ 2];
+  final c = math.cos(angle);
+  final s = math.sin(angle);
+  final items = [
+    for (final b in boxes)
+      () {
+        final x = (b.points[0].x + b.points[2].x) / 2;
+        final y = (b.points[0].y + b.points[2].y) / 2;
+        return (box: b, x: x * c + y * s, y: y * c - x * s, h: _side(b.points[0], b.points[3]));
+      }(),
+  ]..sort((a, b) => a.y.compareTo(b.y));
+  final out = <OcrBox>[];
+  var row = [items.first];
+  void flush() {
+    row.sort((a, b) => a.x.compareTo(b.x));
+    out.addAll(row.map((e) => e.box));
+  }
+
+  for (final item in items.skip(1)) {
+    final y = row.fold(0.0, (sum, e) => sum + e.y) / row.length;
+    final h = row.map((e) => e.h).reduce(math.min);
+    if ((item.y - y).abs() < 0.5 * math.min(h, item.h)) {
+      row.add(item);
+    } else {
+      flush();
+      row = [item];
+    }
+  }
+  flush();
+  return out;
 }
+
+double _side(OcrPoint a, OcrPoint b) => math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
 
 /// Dönmüş dikdörtgen (merkez, boyut, açı radyan).
 class RotatedRect {
@@ -308,15 +343,40 @@ class LineCrop {
   final Uint8List rgba;
   final int width;
   final int height;
+
+  double get ratio => width / height;
+}
+
+/// Tanınacak bir kırpma: hangi kutudan ([box]) alındığı ve metnin okuma yönüne göre
+/// köşeleri ([quad]: başlangıç-üst, bitiş-üst, bitiş-alt, başlangıç-alt).
+class OrientedCrop {
+  const OrientedCrop(this.box, this.crop, this.quad);
+
+  final int box;
+  final LineCrop crop;
+  final List<OcrPoint> quad;
+}
+
+/// Dörtgenin denenecek kırpmaları. Yatay satırda tek kırpma; dikey satırda (yükseklik ≥ 1.5 ×
+/// genişlik) yukarıdan aşağı ve aşağıdan yukarı okunuşlar, kısa kutularda ("1", "I" gibi tek
+/// harfler) dik hâli de. En güvenli sonuç seçilir; [OrientedCrop.quad] onun yönünü taşır.
+List<OrientedCrop> orientedCrops(Uint8List rgba, int width, int height, int box, List<OcrPoint> quad) {
+  final crop = cropQuad(rgba, width, height, quad);
+  final [tl, tr, br, bl] = quad;
+  if (crop.height < crop.width * 1.5) return [OrientedCrop(box, crop, quad)];
+  final down = rotateCrop90(crop);
+  return [
+    OrientedCrop(box, down, [tr, br, bl, tl]),
+    OrientedCrop(box, rotateCrop90(rotateCrop90(down)), [bl, tl, tr, br]),
+    if (crop.height < crop.width * 3) OrientedCrop(box, crop, quad),
+  ];
 }
 
 /// Dörtgeni (sol-üst, sağ-üst, sağ-alt, sol-alt) eksene hizalı bir kırpmaya çevirir
-/// (afin dönüşüm + çift doğrusal örnekleme). Dikey satır (yükseklik ≥ 1.5 × genişlik)
-/// 90° döndürülür (PaddleOCR get_rotate_crop_image ile aynı kural).
+/// (afin dönüşüm + çift doğrusal örnekleme).
 LineCrop cropQuad(Uint8List rgba, int width, int height, List<OcrPoint> quad) {
-  double dist(OcrPoint a, OcrPoint b) => math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2));
-  final cw = math.max(1, math.max(dist(quad[0], quad[1]), dist(quad[3], quad[2])).round());
-  final ch = math.max(1, math.max(dist(quad[0], quad[3]), dist(quad[1], quad[2])).round());
+  final cw = math.max(1, math.max(_side(quad[0], quad[1]), _side(quad[3], quad[2])).round());
+  final ch = math.max(1, math.max(_side(quad[0], quad[3]), _side(quad[1], quad[2])).round());
   final out = Uint8List(cw * ch * 4);
   final o = quad[0];
   final ux = ((quad[1].x - quad[0].x) / cw, (quad[1].y - quad[0].y) / cw);
@@ -332,8 +392,7 @@ LineCrop cropQuad(Uint8List rgba, int width, int height, List<OcrPoint> quad) {
       out[i + 3] = 255;
     }
   }
-  final crop = LineCrop(out, cw, ch);
-  return ch >= cw * 1.5 ? rotateCrop90(crop) : crop;
+  return LineCrop(out, cw, ch);
 }
 
 /// Kırpmayı saat yönünün tersine 90° döndürür (dikey metin yatay okunur).
@@ -415,11 +474,21 @@ List<List<int>> planRecBatches(List<LineCrop> crops, {required int classes, int 
 }
 
 final _turkishOnly = RegExp('[ğĞşŞıİ]');
+final _letter = RegExp(r'\p{L}', unicode: true);
 final _word = RegExp(r'\p{L}+', unicode: true);
 
-/// Metinlerden herhangi birinde Türkçeye özgü bir harf (ğ, ş, ı, İ) var mı? Sayfa
-/// düzeyinde bakılır: tek satırlık "DÍLEKÇE" başlığı da Türkçe sayfada düzeltilsin.
-bool looksTurkish(Iterable<String> texts) => texts.any(_turkishOnly.hasMatch);
+/// Metinler Türkçe mi? Türkçeye özgü harfler (ğ, ş, ı, İ) harflerin en az %2'si olmalı
+/// (Türkçe metinde ~%8); İspanyolca bir sayfada tek bir "ı" yanlış okuması yetmesin.
+/// Sayfa düzeyinde bakılır: tek satırlık "DÍLEKÇE" başlığı da Türkçe sayfada düzeltilsin.
+bool looksTurkish(Iterable<String> texts) {
+  var letters = 0;
+  var turkish = 0;
+  for (final text in texts) {
+    letters += _letter.allMatches(text).length;
+    turkish += _turkishOnly.allMatches(text).length;
+  }
+  return turkish > 0 && turkish * 50 >= letters;
+}
 
 /// Modelin İ / I harfinde yaptığı tipik hataları düzeltir.
 /// * Büyük harfli kelimede küçük i türevleri: "GiRİŞ" → "GİRİŞ", "iZMiR" → "İZMİR".
@@ -427,28 +496,48 @@ bool looksTurkish(Iterable<String> texts) => texts.any(_turkishOnly.hasMatch);
 ///
 /// [turkish] verilmezse yalnızca bu satıra bakılır.
 String normalizeTurkishOcr(String text, {bool? turkish}) {
-  final tr = turkish ?? _turkishOnly.hasMatch(text);
-  final fixed = text.replaceAllMapped(_word, (m) => _fixCapsWord(m[0]!, tr));
+  final tr = turkish ?? looksTurkish([text]);
+  final words = [for (final m in _word.allMatches(text)) m[0]!];
+  // Satırda başka büyük harfli kelime varsa iki harfli kanıt da yeter ("BiR ADET").
+  bool capsNeighbour(String word) => words.any((w) => w != word && w.length > 1 && _capsEvidence(w) >= 2 && w == w.toUpperCase());
+  final fixed = text.replaceAllMapped(_word, (m) {
+    final word = m[0]!;
+    if (_mixedCaseTerms.contains(word)) return word;
+    // Formül / birim: "SiO2"
+    final next = m.end < text.length ? text.codeUnitAt(m.end) : 0;
+    if (next >= 0x30 && next <= 0x39 && _capsEvidence(word) < 3) return word;
+    final strong = _capsEvidence(word) >= 3 || word.contains(_strongCaps) || capsNeighbour(word);
+    return strong ? _fixCapsWord(word, tr) : word;
+  });
   if (!tr) return fixed;
   return fixed.replaceAll('Í', 'İ').replaceAll('Ì', 'İ').replaceAll('í', 'i').replaceAll('ì', 'i');
+}
+
+/// Küçük i'yi bilerek içeren yaygın yazımlar.
+const _mixedCaseTerms = {
+  'iOS', 'iPSC', 'iSCSI', 'WiFi', 'HiFi', 'SciFi', 'WiMAX', 'LiDAR', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', //
+  'NiMH', 'LiOH', 'SiC', 'SiO', 'TiO', 'NiO', 'TiN', 'SiN',
+};
+
+/// Küçük i'nin yanlış okuma olduğunu tek başına gösteren harfler: aksanlı / noktasız türevler
+/// ya da ASCII dışı büyük harf ("GiRİŞ").
+final _strongCaps = RegExp(r'[íìıÇĞİÖŞÜ]');
+
+/// Kelimedeki büyük harf sayısı; i türevleri dışında küçük harf varsa 0 (karışık yazım).
+int _capsEvidence(String word) {
+  var upper = 0;
+  for (final ch in word.split('')) {
+    if ('iíìı'.contains(ch)) continue;
+    if (ch == ch.toLowerCase() || ch != ch.toUpperCase()) return 0;
+    upper++;
+  }
+  return upper;
 }
 
 /// Tamamı büyük harf olan (en az iki büyük harfli) bir kelimenin içindeki küçük i / ı
 /// harflerini büyütür. Türkçede noktalı küçük i → İ, noktasız ı → I.
 String _fixCapsWord(String word, bool turkish) {
-  const iVariants = 'iíìı';
-  var upper = 0;
-  var hasI = false;
-  for (final ch in word.split('')) {
-    if (iVariants.contains(ch)) {
-      hasI = true;
-    } else if (ch != ch.toLowerCase() && ch == ch.toUpperCase()) {
-      upper++;
-    } else {
-      return word; // küçük harf (ya da harf olmayan) var: karışık yazım, dokunma
-    }
-  }
-  if (!hasI || upper < 2) return word;
+  if (_capsEvidence(word) < 2) return word;
   final out = StringBuffer();
   for (final ch in word.split('')) {
     out.write(switch (ch) {

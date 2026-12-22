@@ -1,8 +1,10 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pdfree/core/ocr/ocr_processing.dart';
 import 'package:pdfree/core/ocr/paddle_ocr_engine.dart';
 
 /// Gerçek PaddleOCR modelleri + ONNX Runtime ile uçtan uca OCR (Türkçe metin).
@@ -74,5 +76,59 @@ void main() {
     // ignore: avoid_print
     print('Eğik OCR: ${result.map((l) => l.text).join(' | ')}');
     expect(result.map((l) => l.text).join(' '), allOf(contains('Eğik'), contains('kinci')));
+  });
+
+  testWidgets('dikey yazılar iki yönde de okunur; tek rakam ters dönmez', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    final engine = PaddleOcrEngine();
+    addTearDown(engine.dispose);
+    const size = 900;
+    final (image, bytes) = (await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..drawRect(const Rect.fromLTWH(0, 0, 900, 900), Paint()..color = const Color(0xFFFFFFFF));
+      void write(String text, Offset at, double angle) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: const TextStyle(fontFamily: 'NotoSans', fontSize: 40, color: Color(0xFF000000)),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        canvas
+          ..save()
+          ..translate(at.dx, at.dy)
+          ..rotate(angle);
+        painter.paint(canvas, Offset.zero);
+        canvas.restore();
+      }
+
+      write('Yatay satir', const Offset(300, 60), 0);
+      write('Yukaridan asagi', const Offset(200, 200), 1.5707963); // aşağı okunur
+      write('Asagidan yukari', const Offset(600, 700), -1.5707963); // yukarı okunur
+      final image = await recorder.endRecording().toImage(size, size);
+      return (image, (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!);
+    }))!;
+    final result = (await tester.runAsync(() => engine.recognize(bytes.buffer.asUint8List(), size, size)))!;
+    image.dispose();
+    // ignore: avoid_print
+    print('Dikey OCR: ${result.map((l) => '${l.text} ${l.box}').join(' | ')}');
+    OcrLine line(String part) => result.firstWhere((l) => l.text.contains(part), orElse: () => fail('"$part" okunamadı'));
+    expect(line('Yatay').box[1].x, greaterThan(line('Yatay').box[0].x));
+    final down = line('Yukar').box;
+    expect(down[1].y, greaterThan(down[0].y + 100), reason: 'okuma yönü aşağı');
+    final up = line('Asag').box;
+    expect(up[1].y, lessThan(up[0].y - 100), reason: 'okuma yönü yukarı');
+  });
+
+  testWidgets('vazgeçilince tanıma durur', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    final engine = PaddleOcrEngine();
+    addTearDown(engine.dispose);
+    await tester.runAsync(() async {
+      await expectLater(
+        engine.recognize(Uint8List(200 * 100 * 4), 200, 100, shouldStop: () => true),
+        throwsA(isA<OcrCancelled>()),
+      );
+    });
   });
 }

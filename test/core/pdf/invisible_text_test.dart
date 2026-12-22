@@ -60,4 +60,32 @@ void main() {
     }
     image.dispose();
   });
+
+  test('gömülü fontta olmayan simgeler metinde kaybolmaz (/ActualText)', () async {
+    final font = (await rootBundle.load(kTextBoxFontAsset)).buffer.asUint8List();
+    final engine = PdfrxPdfEngine();
+    addTearDown(engine.closeAll);
+    List<Offset> quad(double y) => [Offset(50, y), Offset(400, y), Offset(400, y + 20), Offset(50, y + 20)];
+    final plan = ExportPlan(
+      fontBytes: font,
+      pages: [
+        ExportPage.blank(
+          const Size(500, 400),
+          ops: [
+            ExportPlanBuilder.invisibleTextOp([
+              OcrTextLine('Sıcaklık ≥ 40 → uyarı ✓', quad(100)),
+              OcrTextLine('Sonraki satır', quad(200)),
+            ]),
+          ],
+        ),
+      ],
+    );
+    final out = '${dir.path}/symbols.pdf';
+    await SafeFileWriter.commit(await engine.exportToTemp(plan, nearPath: out), out);
+    final doc = await PdfDocument.openFile(out);
+    addTearDown(doc.dispose);
+    final text = (await doc.pages.single.loadStructuredText(ensureLoaded: true)).fullText;
+    expect(text, contains('Sıcaklık ≥ 40 → uyarı ✓'));
+    expect(text, contains('Sonraki satır'));
+  });
 }

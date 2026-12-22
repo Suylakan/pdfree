@@ -377,7 +377,7 @@
   "documentTextLoading": "Metin hazırlanıyor…",
   "documentTextEmpty": "Belgede seçilebilir metin yok. “Metni tanı (OCR)” ile okutabilirsiniz.",
   "documentTextTruncated": "Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.",
-  "ocrAllPagesHint": "Zaten metni olan sayfalar da yeniden okunur",
+  "ocrAllPagesHint": "Zaten seçilebilir olan yazılar ikinci kez eklenmez",
   "toolEditText": "Metni düzenle",
   "toolHintEditText": "Düzenlemek istediğiniz satıra dokunun",
   "editTextLoading": "Sayfadaki metin okunuyor…",
@@ -389,5 +389,7 @@
   "@saveTextEditUnsupported": { "placeholders": { "page": { "type": "int" } } },
   "saveTextEditGlyph": "Düzenlenen metindeki bazı karakterler (ör. simge, emoji) gömülü yazı tipinde yok. Bu karakterleri çıkarıp tekrar kaydedin.",
   "saveTextEditMismatch": "Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.",
+  "editTextUnsupported": "Yazı tipinde bulunmayan karakterler eklenmedi: {characters}",
+  "@editTextUnsupported": { "placeholders": { "characters": { "type": "String" } } },
   "editTextRestore": "Özgün metne dön"
 }

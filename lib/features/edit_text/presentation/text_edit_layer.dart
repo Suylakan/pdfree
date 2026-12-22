@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -7,56 +8,50 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../core/pdf/models/page_geometry.dart';
 import '../../../core/pdf/models/page_overlay.dart';
-import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../core/pdf/text_lines.dart';
-import '../../../core/utils/ids.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../document/application/document_controller.dart';
+import '../../document/application/embedded_font.dart';
 import '../../document/domain/page_ref.dart';
 import '../../document/presentation/save_flow.dart' show showMessage;
-
-/// Kaynak sayfa anahtarı (aynı kaynak sayfası farklı konumlarda da aynı metne sahiptir).
-typedef SourcePageKey = ({String sourceId, int sourceIndex});
-
-/// Bir kaynak sayfanın düzenlenebilir metin satırları (araç açıkken okunur, sonra bırakılır).
-final textLinesProvider = FutureProvider.autoDispose.family<List<PdfTextLine>, SourcePageKey>((ref, key) async {
-  final objects = await ref.watch(pdfEngineProvider).readTextObjects(key.sourceId, key.sourceIndex);
-  return groupTextLines(objects);
-});
+import '../../document/presentation/widgets/supported_characters.dart';
+import '../application/text_line_edit.dart';
 
 /// "Metni düzenle" aracı: düzenlenebilir satırlar hafifçe çerçevelenir; satıra dokununca
 /// satırın yerinde bir metin alanı açılır. Enter uygular, Esc vazgeçer.
 class TextEditLayer extends ConsumerStatefulWidget {
-  const TextEditLayer({required this.page, required this.pageRef, required this.geometry, super.key});
+  const TextEditLayer({
+    required this.page,
+    required this.pageRef,
+    required this.geometry,
+    this.viewerController,
+    super.key,
+  });
 
   /// Görünüm belgesindeki sayfa (zemin rengi örneklemek için çizilir).
   final PdfPage page;
   final PageRef pageRef;
   final PageGeometry geometry;
 
+  /// Klavye açılınca satırı görünür alana kaydırmak için.
+  final PdfViewerController? viewerController;
+
   @override
   ConsumerState<TextEditLayer> createState() => _TextEditLayerState();
 }
 
 class _TextEditLayerState extends ConsumerState<TextEditLayer> {
-  /// Açık düzenleyici: satır, (varsa) mevcut düzenleme ve imlecin başlangıç konumu.
-  ({PdfTextLine line, TextEditOverlay? existing, int cursor})? _editing;
-
   SourcePageKey get _key => (sourceId: widget.pageRef.sourceId, sourceIndex: widget.pageRef.sourceIndex);
 
-  @override
-  void didUpdateWidget(TextEditLayer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Yuvadaki sayfa değiştiyse açık düzenleyici kapanır.
-    if (oldWidget.pageRef.id != widget.pageRef.id) _editing = null;
-  }
+  TextLineEditController get _edits => ref.read(textLineEditProvider.notifier);
 
   @override
   Widget build(BuildContext context) {
     final lines = ref.watch(textLinesProvider(_key));
+    ref.watch(embeddedFontCoverageProvider); // düzenleyici açılınca hazır olsun
+    final active = ref.watch(textLineEditProvider);
+    final editing = active?.pageId == widget.pageRef.id ? active : null;
     final scheme = Theme.of(context).colorScheme;
     final edits = widget.pageRef.overlays.whereType<TextEditOverlay>().toList();
-    final editing = _editing;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -89,7 +84,9 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
   // ------------------------------------------------------------------ Dokunma
 
   void _onTap(Offset viewPoint, AsyncValue<List<PdfTextLine>> lines) {
-    if (_editing != null) return; // açık düzenleyici önce kapanır (dışarı dokunma uygular)
+    // Açık düzenleyici (başka sayfada da olabilir) kapanır; dokunulan yerde satır varsa ona geçilir.
+    final wasEditing = ref.read(textLineEditProvider) != null;
+    _edits.finish();
     final l10n = AppLocalizations.of(context);
     final all = lines.value;
     if (all == null) {
@@ -97,7 +94,7 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
       return;
     }
     if (all.isEmpty) {
-      showMessage(context, l10n.editTextNoText);
+      if (!wasEditing) showMessage(context, l10n.editTextNoText);
       return;
     }
     final point = widget.geometry.toPage(viewPoint);
@@ -112,19 +109,20 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
       }
     }
     if (hit == null) {
-      showMessage(context, l10n.editTextNoLine);
+      if (!wasEditing) showMessage(context, l10n.editTextNoLine);
       return;
     }
-    final existing = _existingEdit(hit);
-    final text = existing?.text ?? hit.text;
+    final line = hit;
+    final existing = _existingEdit(line);
+    final text = existing?.text ?? line.text;
     // İmleç dokunulan yere yakın: satır boyunca orantılı konum.
-    final along = hit.alongOf(point);
-    final width = math.max(1.0, hit.alongOf(hit.bounds.bottomRight).abs());
+    final along = line.alongOf(point);
+    final width = math.max(1.0, line.alongOf(line.bounds.bottomRight).abs());
     final cursor = (text.length * (along / width)).round().clamp(0, text.length);
-    if (_isHorizontal(hit)) {
-      setState(() => _editing = (line: hit!, existing: existing, cursor: cursor));
+    if (_isHorizontal(line)) {
+      _edits.open(widget.pageRef.id, line, existing: existing, cursor: cursor, sampleCover: () => _sampleBackground(line));
     } else {
-      _editInDialog(hit, existing);
+      _editInDialog(line, existing);
     }
   }
 
@@ -144,7 +142,7 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
 
   // ------------------------------------------------------------------ Düzenleyici
 
-  Widget _inlineEditor(({PdfTextLine line, TextEditOverlay? existing, int cursor}) editing, ColorScheme scheme) {
+  Widget _inlineEditor(ActiveLineEdit editing, ColorScheme scheme) {
     final g = widget.geometry;
     final line = editing.line;
     final style = line.dominant;
@@ -152,16 +150,17 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
     final fontSize = math.max(10.0, style.fontSize * g.scale);
     final width = math.max(rect.width * 1.25 + 2 * fontSize, 160.0);
     final height = math.max(rect.height, fontSize * 1.4) + 8;
-    return Positioned(
-      left: rect.left - 4,
-      top: rect.center.dy - height / 2,
-      width: width,
-      height: height,
+    final area = Rect.fromLTWH(rect.left - 4, rect.center.dy - height / 2, width, height);
+    // Sayfa kaydırılıp geri gelince alan yeniden kurulur: yazılmış metinle açılır.
+    final current = widget.pageRef.overlays.where((o) => o.id == editing.overlayId).firstOrNull;
+    return Positioned.fromRect(
+      rect: area,
       child: _LineEditor(
-        key: ValueKey(line.first.index),
-        initial: editing.existing?.text ?? line.text,
+        key: ValueKey(editing.overlayId),
+        initial: current is TextEditOverlay ? current.text : line.text,
         original: line.text,
         cursor: editing.cursor,
+        formatter: SupportedCharacters(_isSupported(line), _onUnsupported),
         style: TextStyle(
           fontFamily: 'NotoSans',
           fontSize: fontSize,
@@ -171,50 +170,52 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
           fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
         ),
         borderColor: scheme.primary,
-        onDone: (text) => _commit(editing.line, editing.existing, text),
-        onCancel: () => setState(() => _editing = null),
+        onChanged: _edits.change,
+        onDone: _edits.finish,
+        onCancel: _edits.cancel,
+        onReveal: () => _reveal(area),
       ),
     );
+  }
+
+  /// Karakter kaydedilebilir mi? Satırda zaten geçenler özgün fontta vardır; diğerleri
+  /// gömülü yedek fontta olmalıdır.
+  bool Function(int rune) _isSupported(PdfTextLine line) {
+    final own = line.text.runes.toSet();
+    return (rune) => own.contains(rune) || (ref.read(embeddedFontCoverageProvider).value?.has(rune) ?? true);
+  }
+
+  void _onUnsupported(String characters) {
+    if (mounted) showMessage(context, AppLocalizations.of(context).editTextUnsupported(characters));
+  }
+
+  /// Düzenlenen satırı (ekran klavyesi açıldıktan sonra da) görünür alana kaydırır.
+  void _reveal(Rect area) {
+    final viewer = widget.viewerController;
+    if (!mounted || viewer == null || !viewer.isReady) return;
+    final index = widget.page.pageNumber - 1;
+    final pages = viewer.layout.pageLayouts;
+    if (index < 0 || index >= pages.length || widget.geometry.viewRect.width <= 0) return;
+    final page = pages[index];
+    final k = page.width / widget.geometry.viewRect.width;
+    final visible = viewer.visibleRect;
+    // Görünümden geniş satırda yakınlaştırma değişmesin: satırın görünen kısmı yeterli.
+    final left = page.left + area.left * k;
+    final width = math.min(area.width * k, visible.width * 0.8);
+    final x = left < visible.left && left + area.width * k > visible.left + width ? visible.left + visible.width * 0.1 : left;
+    viewer.ensureVisible(Rect.fromLTWH(x, page.top + area.top * k, width, area.height * k), margin: 8);
   }
 
   Future<void> _editInDialog(PdfTextLine line, TextEditOverlay? existing) async {
-    final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(text: existing?.text ?? line.text);
     final text = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.editTextDialogTitle),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.actionCancel)),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: Text(l10n.actionApply)),
-        ],
+      builder: (context) => _LineDialog(
+        initial: existing?.text ?? line.text,
+        isSupported: _isSupported(line),
       ),
     );
-    controller.dispose();
-    if (text != null && mounted) await _commit(line, existing, text);
-  }
-
-  /// Düzenlemeyi oturuma yazar (tek geri alma adımı). Özgün metne dönüldüyse düzenleme kalkar.
-  Future<void> _commit(PdfTextLine line, TextEditOverlay? existing, String text) async {
-    setState(() => _editing = null);
-    final controller = ref.read(documentControllerProvider.notifier);
-    final pageId = widget.pageRef.id;
-    if (text == line.text) {
-      if (existing != null) controller.removeOverlay(pageId, existing.id);
-      return;
-    }
-    if (existing != null) {
-      if (existing.text != text) controller.upsertOverlay(pageId, existing.withText(text));
-      return;
-    }
-    final cover = await _sampleBackground(line);
-    if (!mounted) return;
-    controller.upsertOverlay(pageId, TextEditOverlay(id: newId('t'), line: line, text: text, coverColor: cover));
+    if (text == null || !mounted) return;
+    _edits.apply(widget.pageRef.id, line, text, existing: existing, sampleCover: () => _sampleBackground(line));
   }
 
   /// Satırın çevresindeki zemin rengi (önizlemede özgün satırı örtmek için): satır
@@ -277,65 +278,141 @@ class _TextEditLayerState extends ConsumerState<TextEditLayer> {
   }
 }
 
+/// Ekranda yatay olmayan satırlar için düzenleme penceresi.
+class _LineDialog extends StatefulWidget {
+  const _LineDialog({required this.initial, required this.isSupported});
+
+  final String initial;
+  final bool Function(int rune) isSupported;
+
+  @override
+  State<_LineDialog> createState() => _LineDialogState();
+}
+
+class _LineDialogState extends State<_LineDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+  String? _rejected;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final rejected = _rejected;
+    return AlertDialog(
+      title: Text(l10n.editTextDialogTitle),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        inputFormatters: [SupportedCharacters(widget.isSupported, (c) => setState(() => _rejected = c))],
+        decoration: InputDecoration(
+          errorText: rejected == null ? null : l10n.editTextUnsupported(rejected),
+          errorMaxLines: 3,
+        ),
+        onSubmitted: (value) => Navigator.pop(context, value),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.actionCancel)),
+        FilledButton(onPressed: () => Navigator.pop(context, _controller.text), child: Text(l10n.actionApply)),
+      ],
+    );
+  }
+}
+
 /// Satır yerindeki metin alanı.
 class _LineEditor extends StatefulWidget {
   const _LineEditor({
     required this.initial,
     required this.original,
     required this.cursor,
+    required this.formatter,
     required this.style,
     required this.borderColor,
+    required this.onChanged,
     required this.onDone,
     required this.onCancel,
+    required this.onReveal,
     super.key,
   });
 
   final String initial;
   final String original;
   final int cursor;
+  final TextInputFormatter formatter;
   final TextStyle style;
   final Color borderColor;
-  final ValueChanged<String> onDone;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onDone;
   final VoidCallback onCancel;
+
+  /// Alanı görünür bölgeye kaydırır.
+  final VoidCallback onReveal;
 
   @override
   State<_LineEditor> createState() => _LineEditorState();
 }
 
-class _LineEditorState extends State<_LineEditor> {
-  late final _controller = TextEditingController(text: widget.initial)
-    ..selection = TextSelection.collapsed(offset: widget.cursor.clamp(0, widget.initial.length));
+class _LineEditorState extends State<_LineEditor> with WidgetsBindingObserver {
+  late final _initial = widget.initial;
+  late final _controller = TextEditingController(text: _initial)
+    ..selection = TextSelection.collapsed(offset: widget.cursor.clamp(0, _initial.length));
   final _focus = FocusNode();
+  Timer? _revealTimer;
+  double _keyboard = 0;
   var _closed = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
+    WidgetsBinding.instance
+      ..addObserver(this)
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        _focus.requestFocus();
+        widget.onReveal();
+      });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboard = View.of(context).viewInsets.bottom;
+  }
+
+  /// Ekran klavyesi açılıp kapanınca satır klavyenin altında kalmasın.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final keyboard = View.of(context).viewInsets.bottom;
+    if (keyboard == _keyboard) return;
+    _keyboard = keyboard;
+    _revealTimer?.cancel();
+    _revealTimer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) widget.onReveal();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _revealTimer?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _done() {
+  void _close(VoidCallback action) {
     if (_closed) return;
     _closed = true;
     _releaseFocus();
-    widget.onDone(_controller.text);
+    action();
   }
 
-  void _cancel() {
-    if (_closed) return;
-    _closed = true;
-    _releaseFocus();
-    widget.onCancel();
-  }
+  void _done() => _close(widget.onDone);
 
   /// Odak düzenleyiciye (kısayolların bağlı olduğu düğüme) geri verilir; yoksa alan
   /// kapanınca odak kök kapsama düşer ve Ctrl+Z gibi kısayollar çalışmaz.
@@ -346,11 +423,16 @@ class _LineEditorState extends State<_LineEditor> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final changed = widget.initial != widget.original;
+    final changed = _initial != widget.original;
     return Focus(
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-          _cancel();
+          _close(widget.onCancel);
+          return KeyEventResult.handled;
+        }
+        // Tab odağı araç çubuğuna taşımasın: satır düzenlemesini bitirir.
+        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+          _done();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -370,8 +452,12 @@ class _LineEditorState extends State<_LineEditor> {
             textInputAction: TextInputAction.done,
             // Varsayılan "bitti" davranışı odağı kapsama bırakır; kapanışı biz yönetiriz.
             onEditingComplete: () {},
+            inputFormatters: [widget.formatter],
+            onChanged: widget.onChanged,
             onSubmitted: (_) => _done(),
-            onTapOutside: (_) => _done(),
+            // Dışarı dokunma sayfa katmanında (parmak kalkınca) uygulanır: sayfayı kaydırmak ya
+            // da yakınlaştırmak düzenleyiciyi ve klavyeyi kapatmasın.
+            onTapOutside: (_) {},
             decoration: InputDecoration(
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -386,6 +472,7 @@ class _LineEditorState extends State<_LineEditor> {
                       icon: const Icon(Icons.restore),
                       onPressed: () {
                         _controller.text = widget.original;
+                        widget.onChanged(widget.original);
                         _done();
                       },
                     )

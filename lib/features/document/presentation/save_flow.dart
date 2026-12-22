@@ -7,11 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/errors/app_failure.dart';
-import '../../../core/pdf/pdf_engine.dart' show SourceChangedException, TextEditMismatchException, TextEditGlyphException, TextEditUnsupportedException;
+import '../../../core/layout/progress_dialog.dart';
+import '../../../core/pdf/pdf_engine.dart'
+    show SourceChangedException, TextEditGlyphException, TextEditMismatchException, TextEditUnsupportedException;
 import '../../../core/utils/format.dart';
 import '../../../l10n/app_localizations.dart';
 import '../application/document_controller.dart';
 import '../domain/edit_session.dart';
+import 'inline_edits.dart';
 
 /// Mobilde orijinal dosyanın üzerine yazılamaz (dosya seçici bir kopya verir);
 /// bu yüzden "Kaydet" mobilde her zaman "Farklı kaydet" gibi davranır.
@@ -28,6 +31,7 @@ bool _isBusy(WidgetRef ref) => ref.read(documentControllerProvider).busy != null
 /// "Kaydet" (Ctrl+S). Masaüstünde orijinalin üzerine yazmadan ÖNCE onay ister.
 /// Başarılıysa `true`.
 Future<bool> saveDocument(WidgetRef ref, BuildContext context) async {
+  finishInlineEdits(ref);
   final controller = ref.read(documentControllerProvider.notifier);
   final session = controller.session;
   if (session == null || _isBusy(ref)) return false;
@@ -53,6 +57,7 @@ Future<bool> saveDocument(WidgetRef ref, BuildContext context) async {
 Future<bool> saveDocumentAs(WidgetRef ref, BuildContext context) => _saveAs(ref, context);
 
 Future<bool> _saveAs(WidgetRef ref, BuildContext context, {bool encryptionConfirmed = false}) async {
+  finishInlineEdits(ref);
   final controller = ref.read(documentControllerProvider.notifier);
   final session = controller.session;
   if (session == null || _isBusy(ref)) return false;
@@ -83,6 +88,7 @@ Future<bool> _saveAs(WidgetRef ref, BuildContext context, {bool encryptionConfir
 
 /// Seçili sayfaları (üzerlerindeki içeriklerle) yeni bir PDF olarak kaydeder.
 Future<void> extractPages(WidgetRef ref, BuildContext context, Set<String> pageIds) async {
+  finishInlineEdits(ref);
   final session = ref.read(documentControllerProvider.notifier).session;
   if (session == null || pageIds.isEmpty || _isBusy(ref)) return;
   if (_hasEncryptedSource(session, pageIds: pageIds)) {
@@ -165,10 +171,11 @@ Future<(Uri, EditSession)?> _exportAndSave(
       // (Linux'ta /tmp herkese açıktır; şifresi çözülmüş içerik orada beklememeli).
       staging = await Directory.systemTemp.createTemp('pdfree-');
       if (!context.mounted) return null;
-      final temp = await _withProgress<String>(
+      final target = p.join(staging.path, fileName);
+      final temp = await runWithProgress<String>(
         context,
         l10n.savingDocument,
-        controller.exportToTemp(nearPath: p.join(staging.path, fileName), pageIds: pageIds),
+        (_) => controller.exportToTemp(nearPath: target, pageIds: pageIds),
       );
       final uri = await saveFileWithPicker(path: temp, fileName: fileName);
       return uri == null ? null : (uri, exported);
@@ -253,6 +260,7 @@ Future<bool> confirmUnsavedChanges(WidgetRef ref, BuildContext context) async {
     await controller.waitForSave();
     if (!context.mounted) return false;
   }
+  finishInlineEdits(ref);
   final state = ref.read(documentControllerProvider);
   final session = state.session;
   if (session == null || !state.isDirty) return true;
@@ -357,73 +365,17 @@ void _report(BuildContext context, AppFailure? failure, {String? success}) {
 
 /// Uzun işlemlerde engelleyici ilerleme penceresi; [task]'a verilen bildiriciye 0..1
 /// değer yazılırsa yüzdeli çubuk da gösterilir.
-///
-/// Pencere yalnızca iş 250 ms'den uzun sürerse açılır (kısa işlerde titreme olmasın).
 Future<T> runWithProgress<T>(
   BuildContext context,
   String message,
   Future<T> Function(ValueNotifier<double?> progress) task,
 ) async {
+  final text = ValueNotifier<String>(message);
   final progress = ValueNotifier<double?>(null);
   try {
-    return await _withProgress(context, message, task(progress), progress: progress);
+    return await runWithProgressDialog(context, message: text, progress: progress, task: () => task(progress));
   } finally {
+    text.dispose();
     progress.dispose();
-  }
-}
-
-/// Uzun işlemlerde engelleyici ilerleme penceresi.
-Future<T> _withProgress<T>(
-  BuildContext context,
-  String message,
-  Future<T> task, {
-  ValueListenable<double?>? progress,
-}) async {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var shown = false;
-  Future<void>.delayed(const Duration(milliseconds: 250), () {
-    if (shown || !context.mounted) return;
-    shown = true;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 3)),
-                  const SizedBox(width: 16),
-                  Expanded(child: Text(message)),
-                ],
-              ),
-              if (progress != null)
-                ValueListenableBuilder<double?>(
-                  valueListenable: progress,
-                  builder: (context, value, _) => value == null
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: LinearProgressIndicator(value: value.clamp(0.0, 1.0)),
-                        ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  });
-  try {
-    return await task;
-  } finally {
-    if (shown) {
-      navigator.pop();
-    } else {
-      shown = true; // gecikmeli pencere hiç açılmasın
-    }
   }
 }

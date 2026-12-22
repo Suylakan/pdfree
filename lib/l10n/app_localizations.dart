@@ -1394,7 +1394,7 @@ abstract class AppLocalizations {
   /// No description provided for @ocrAllPagesHint.
   ///
   /// In tr, this message translates to:
-  /// **'Zaten metni olan sayfalar da yeniden okunur'**
+  /// **'Zaten seçilebilir olan yazılar ikinci kez eklenmez'**
   String get ocrAllPagesHint;
 
   /// No description provided for @toolEditText.
@@ -1456,6 +1456,12 @@ abstract class AppLocalizations {
   /// In tr, this message translates to:
   /// **'Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.'**
   String get saveTextEditMismatch;
+
+  /// No description provided for @editTextUnsupported.
+  ///
+  /// In tr, this message translates to:
+  /// **'Yazı tipinde bulunmayan karakterler eklenmedi: {characters}'**
+  String editTextUnsupported(String characters);
 
   /// No description provided for @editTextRestore.
   ///

@@ -726,7 +726,8 @@ class AppLocalizationsTr extends AppLocalizations {
       'Metnin ilk kısmı gösteriliyor; “Tümünü kopyala” hepsini kopyalar.';
 
   @override
-  String get ocrAllPagesHint => 'Zaten metni olan sayfalar da yeniden okunur';
+  String get ocrAllPagesHint =>
+      'Zaten seçilebilir olan yazılar ikinci kez eklenmez';
 
   @override
   String get toolEditText => 'Metni düzenle';
@@ -762,6 +763,11 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get saveTextEditMismatch =>
       'Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.';
+
+  @override
+  String editTextUnsupported(String characters) {
+    return 'Yazı tipinde bulunmayan karakterler eklenmedi: $characters';
+  }
 
   @override
   String get editTextRestore => 'Özgün metne dön';

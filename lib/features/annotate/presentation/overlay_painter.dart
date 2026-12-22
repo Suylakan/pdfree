@@ -33,8 +33,13 @@ class OverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    for (final overlay in overlays) {
+    // Metin düzenlemeleri önce: örtüleri, aynı satıra eklenmiş vurguyu ya da resmi gizlemesin
+    // (kaydederken de sıra böyledir).
+    for (final overlay in overlays.whereType<TextEditOverlay>()) {
       _paintOverlay(canvas, overlay);
+    }
+    for (final overlay in overlays) {
+      if (overlay is! TextEditOverlay) _paintOverlay(canvas, overlay);
     }
     if (draft != null) _paintOverlay(canvas, draft!);
 

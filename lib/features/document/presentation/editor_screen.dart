@@ -14,12 +14,12 @@ import '../../../core/layout/breakpoints.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../annotate/application/editor_tools.dart';
-import '../../forms/application/form_providers.dart';
 import '../../annotate/presentation/tool_widgets.dart';
 import '../../insert/presentation/insert_flow.dart';
 import '../../pages/presentation/page_organizer.dart';
 import '../application/document_controller.dart';
 import '../domain/edit_session.dart';
+import 'inline_edits.dart';
 import 'save_flow.dart';
 import 'viewer/pdf_canvas.dart';
 import 'viewer/viewer_state.dart';
@@ -157,15 +157,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
 
   DocumentController get _controller => ref.read(documentControllerProvider.notifier);
 
-  /// Geri al / yinele: önce yerinde form düzenlemesi kapanır (yazılan metin tek adım olur
+  /// Geri al / yinele: önce yerinde düzenleme (form alanı, satır) kapanır (yazılan metin tek adım olur
   /// ve geri alınır); yoksa açık metin alanı oturumda artık olmayan metni gösterirdi.
   void _undo() {
-    ref.read(formEditingProvider.notifier).stop();
+    finishInlineEdits(ref);
     _controller.undo();
   }
 
   void _redo() {
-    ref.read(formEditingProvider.notifier).stop();
+    finishInlineEdits(ref);
     _controller.redo();
   }
 
@@ -226,7 +226,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _compress() {
-    if (!_busy) compressDocumentAction(ref, context);
+    if (_busy) return;
+    finishInlineEdits(ref);
+    compressDocumentAction(ref, context);
   }
 
   void _recognize({OcrScope? scope}) {
@@ -234,7 +236,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _exportImages() {
-    if (!_busy) exportImagesAction(ref, context, currentPage: _viewer.currentPage.value ?? 1);
+    if (_busy) return;
+    finishInlineEdits(ref);
+    exportImagesAction(ref, context, currentPage: _viewer.currentPage.value ?? 1);
   }
 
   /// Kaydetme belgeyi kaybettiyse (ör. kaydedildi ama yeniden açılamadı) ana ekrana dön.
@@ -290,6 +294,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> {
   }
 
   void _setMode(_Mode mode) {
+    finishInlineEdits(ref);
     _resetTools();
     setState(() => _mode = mode);
   }

@@ -725,7 +725,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ocrAllPagesHint =>
-      'Pages that already have text are read again too';
+      'Text that is already selectable is not added twice';
 
   @override
   String get toolEditText => 'Edit text';
@@ -761,6 +761,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get saveTextEditMismatch =>
       'The edited text was not found in the file (it may have changed outside the app). Reopen the document and try again.';
+
+  @override
+  String editTextUnsupported(String characters) {
+    return 'These characters are not in the font and were not added: $characters';
+  }
 
   @override
   String get editTextRestore => 'Restore original text';

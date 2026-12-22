@@ -5,6 +5,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../annotate/application/editor_tools.dart';
 import '../../../annotate/presentation/page_overlay_layer.dart';
+import '../../../edit_text/application/text_line_edit.dart';
 import '../../../forms/application/form_providers.dart';
 import '../../../forms/presentation/form_field_layer.dart';
 import '../editor_screen.dart' show isTypingInTextField;
@@ -60,6 +61,7 @@ class PdfCanvas extends ConsumerWidget {
             FocusManager.instance.primaryFocus?.unfocus();
             ref.read(formEditingProvider.notifier).stop();
           }
+          if (details.type == PdfViewerGeneralTapType.tap) ref.read(textLineEditProvider.notifier).finish();
           if (details.type == PdfViewerGeneralTapType.tap && hasSelection) {
             ref.read(overlaySelectionProvider.notifier).clear();
             return true;

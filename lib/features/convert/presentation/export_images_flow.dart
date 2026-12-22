@@ -110,7 +110,7 @@ Future<void> _export(
     final out = await Directory(p.join(work.path, 'out')).create();
     if (!context.mounted) return;
 
-    final result = await runWithCancellableProgress<String?>(
+    final result = await runWithProgressDialog<String?>(
       context,
       message: message,
       progress: progress,

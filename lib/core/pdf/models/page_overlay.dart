@@ -245,5 +245,5 @@ final class TextEditOverlay extends PageOverlay {
   @override
   TextEditOverlay translate(Offset delta) => this;
 
-  TextEditOverlay withText(String value) => TextEditOverlay(id: id, line: line, text: value, coverColor: coverColor);
+  TextEditOverlay withCover(int color) => TextEditOverlay(id: id, line: line, text: text, coverColor: color);
 }

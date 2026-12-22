@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pdfrx/pdfrx.dart';
 
 import '../../../core/layout/adaptive_panel.dart';
 import '../../../core/layout/progress_dialog.dart';
@@ -10,6 +9,7 @@ import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../document/application/document_controller.dart';
+import '../../document/presentation/inline_edits.dart';
 import '../../document/presentation/save_flow.dart';
 import '../application/document_ocr.dart';
 
@@ -21,8 +21,9 @@ enum OcrScope { withoutText, current, all }
 /// [scope] verilirse seçenek sorulmaz (ör. resimlerden PDF oluşturduktan hemen sonra).
 Future<void> recognizeDocumentText(WidgetRef ref, BuildContext context, {required int currentPage, OcrScope? scope}) async {
   final controller = ref.read(documentControllerProvider.notifier);
-  final session = controller.session;
-  if (session == null || ref.read(documentControllerProvider).busy != null) return;
+  if (controller.session == null || ref.read(documentControllerProvider).busy != null) return;
+  finishInlineEdits(ref);
+  final session = controller.session!;
   final l10n = AppLocalizations.of(context);
   final page = currentPage.clamp(1, session.pageCount);
   final chosen = scope ??
@@ -41,19 +42,25 @@ Future<void> recognizeDocumentText(WidgetRef ref, BuildContext context, {require
       final current = controller.session;
       final viewDoc = current == null ? null : ref.read(pdfrxEngineProvider).viewDocument(current.viewId);
       if (current == null || viewDoc == null || !context.mounted) return null;
-      return runWithCancellableProgress<Map<String, List<OcrTextLine>>>(
+      return runWithProgressDialog<Map<String, List<OcrTextLine>>>(
         context,
         message: message,
         progress: progress,
         cancelled: cancelled,
         task: () async {
           final ids = switch (chosen) {
-            OcrScope.withoutText => await pagesWithoutText(viewDoc, current),
+            OcrScope.withoutText => await pagesWithoutText(
+              viewDoc,
+              current,
+              shouldStop: () => cancelled.value,
+              onProgress: (done, total) => progress.value = done / total,
+            ),
             OcrScope.current => [current.pages[page - 1].id],
             OcrScope.all => [for (final p in current.pages) p.id],
           };
           if (ids.isEmpty) return const {};
           message.value = l10n.ocrProgress(1, ids.length);
+          progress.value = 0;
           return recognizePages(
             viewDocument: viewDoc,
             session: current,
@@ -98,7 +105,13 @@ Future<void> recognizeDocumentText(WidgetRef ref, BuildContext context, {require
         content: Text(l10n.ocrDone(pages, lines)),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 6),
-        action: SnackBarAction(label: l10n.ocrShowText, onPressed: () => showDocumentText(ref, context)),
+        persist: false, // eylemli bildirim varsayılan olarak hiç kapanmıyor
+        action: SnackBarAction(
+          label: l10n.ocrShowText,
+          onPressed: () {
+            if (context.mounted) showDocumentText(ref, context);
+          },
+        ),
       ),
     );
 }
@@ -108,34 +121,37 @@ Future<void> recognizeDocumentText(WidgetRef ref, BuildContext context, {require
 const _kMaxShownChars = 100000;
 
 /// Belgenin metnini gösterir (seçilebilir) ve tümünü kopyalamayı sunar. Kaydedilmemiş
-/// OCR sonucu da dahildir.
+/// OCR sonucu ve satır düzenlemeleri de dahildir.
 Future<void> showDocumentText(WidgetRef ref, BuildContext context) async {
   final controller = ref.read(documentControllerProvider.notifier);
-  final session = controller.session;
-  if (session == null || ref.read(documentControllerProvider).busy != null) return;
+  if (controller.session == null || ref.read(documentControllerProvider).busy != null) return;
+  finishInlineEdits(ref);
+  final session = controller.session!;
   final l10n = AppLocalizations.of(context);
   final viewDoc = ref.read(pdfrxEngineProvider).viewDocument(session.viewId);
   final message = ValueNotifier<String>(l10n.documentTextLoading);
   final progress = ValueNotifier<double?>(null);
   final cancelled = ValueNotifier<bool>(false);
-  final String text;
+  final String? loaded;
   try {
-    text = await runWithCancellableProgress<String>(
-      context,
-      message: message,
-      progress: progress,
-      cancelled: session.pageCount > 20 ? cancelled : null,
-      task: () => documentText(
-        session,
-        pageHeader: l10n.ocrPageHeader,
-        shouldStop: () => cancelled.value,
-        pageText: viewDoc == null
-            ? null
-            : (i) async {
-                progress.value = i / session.pageCount;
-                if (i >= viewDoc.pages.length) return '';
-                return (await viewDoc.pages[i].loadStructuredText(ensureLoaded: true)).fullText;
-              },
+    // Tek işlem olarak: pencere kapatma ve "Aç" bunun bitmesini bekler.
+    loaded = await controller.runExclusiveSave(
+      () => runWithProgressDialog<String>(
+        context,
+        message: message,
+        progress: progress,
+        cancelled: session.pageCount > 20 ? cancelled : null,
+        task: () => documentText(
+          session,
+          pageHeader: l10n.ocrPageHeader,
+          shouldStop: () => cancelled.value,
+          pageText: viewDoc == null
+              ? null
+              : (i) async {
+                  progress.value = i / session.pageCount;
+                  return i < viewDoc.pages.length ? editedPageText(viewDoc.pages[i], session.pages[i]) : '';
+                },
+        ),
       ),
     );
   } catch (error) {
@@ -148,7 +164,8 @@ Future<void> showDocumentText(WidgetRef ref, BuildContext context) async {
   }
   final stopped = cancelled.value;
   cancelled.dispose();
-  if (stopped || !context.mounted) return;
+  if (loaded == null || stopped || !context.mounted) return;
+  final text = loaded;
   if (text.isEmpty) {
     showMessage(context, l10n.documentTextEmpty);
     return;

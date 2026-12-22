@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../core/pdf/models/page_geometry.dart';
 import '../../../core/pdf/models/page_overlay.dart';
+import '../../../core/pdf/pdfrx/page_text_rects.dart';
 import '../../../core/pdf/pdfrx/pdfrx_pdf_engine.dart';
 import '../../../core/utils/ids.dart';
 import '../../../l10n/app_localizations.dart';
@@ -213,7 +214,12 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
 
           // Metni düzenle: satıra dokununca yerinde düzenleyici
           if (tool == EditorTool.editText)
-            Positioned.fill(child: TextEditLayer(page: widget.page, pageRef: _pageRef, geometry: geometry)),
+            Positioned.fill(child: TextEditLayer(
+                page: widget.page,
+                pageRef: _pageRef,
+                geometry: geometry,
+                viewerController: widget.viewerController,
+              )),
 
           // Seç modu: içerikleri seç, taşı, boyutlandır
           if (tool == EditorTool.select) ...[
@@ -335,10 +341,7 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
         }
       }
       final text = await page.loadStructuredText();
-      // Yükseklik metnin alındığı AYNI sayfadan: döndürülmemiş boyut.
-      final h = PageGeometry.unrotate(Size(page.width, page.height), page.rotation.index).height;
-      // PDF koordinatı (sol-alt orijin) → sayfa koordinatı (sol-üst orijin)
-      return [for (final r in text.charRects) Rect.fromLTRB(r.left, h - r.top, r.right, h - r.bottom)];
+      return charRectsInPageSpace(text, page);
     } catch (_) {
       return const []; // metin okunamadı: sürüklenen alanın kendisi işaretlenir
     }

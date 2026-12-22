@@ -381,6 +381,20 @@ class DocumentController extends Notifier<DocumentState> {
     _sync(base);
   }
 
+  /// Geçerli durumu geri alma adımı oluşturmadan günceller. Yalnızca görünüşü etkileyen
+  /// ayrıntılar içindir (ör. sonradan ölçülen örtü rengi); "değişti" bilgisi aynı kalır.
+  void amend(EditSession Function(EditSession) change) {
+    final history = _history;
+    if (history == null || isSaving) return;
+    final before = history.present;
+    final next = change(before);
+    if (identical(next, before)) return;
+    history.replace(next);
+    if (identical(_saved, before)) _saved = next;
+    if (identical(_transientBase, before)) _transientBase = next;
+    _emit();
+  }
+
   /// Bekleyen sürekli düzenlemeyi geçmişe tek adım olarak işler ve başlangıcı sıfırlar.
   void _commitTransient(UndoHistory<EditSession> history) {
     final base = _transientBase;

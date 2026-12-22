@@ -9,25 +9,31 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../core/ocr/paddle_ocr_engine.dart';
 import '../../../core/pdf/models/page_geometry.dart';
 import '../../../core/pdf/models/page_overlay.dart';
+import '../../../core/pdf/pdfrx/page_text_rects.dart';
 import '../../document/domain/edit_session.dart';
-
-/// Kullanıcı OCR'dan vazgeçti.
-class OcrCancelled implements Exception {
-  const OcrCancelled();
-}
+import '../../document/domain/page_ref.dart';
 
 /// Sayfada zaten (seçilebilir) metin varsa OCR gerekmez. Bundan az karakter = "metinsiz".
 const kMinTextChars = 20;
 
 /// Hangi sayfaların metni yok? (Taranmış / fotoğraf sayfaları.) Zaten OCR katmanı olanlar atlanır.
-Future<List<String>> pagesWithoutText(PdfDocument viewDocument, EditSession session) async {
+Future<List<String>> pagesWithoutText(
+  PdfDocument viewDocument,
+  EditSession session, {
+  void Function(int done, int total)? onProgress,
+  bool Function()? shouldStop,
+}) async {
   final out = <String>[];
   for (var i = 0; i < session.pageCount && i < viewDocument.pages.length; i++) {
+    if (shouldStop?.call() ?? false) throw const OcrCancelled();
+    onProgress?.call(i, session.pageCount);
     final ref = session.pages[i];
     if (ref.overlays.any((o) => o is OcrTextOverlay)) continue;
-    final text = await viewDocument.pages[i].loadStructuredText(ensureLoaded: true);
-    if (text.fullText.replaceAll(RegExp(r'\s+'), '').length < kMinTextChars) out.add(ref.id);
+    // Yalnızca metin gerekir: konumlar arayüz isolate'ine taşınmaz.
+    final text = await viewDocument.pages[i].loadSearchText(ensureLoaded: true) ?? '';
+    if (text.replaceAll(RegExp(r'\s+'), '').length < kMinTextChars) out.add(ref.id);
   }
+  if (shouldStop?.call() ?? false) throw const OcrCancelled();
   return out;
 }
 
@@ -72,20 +78,65 @@ Future<Map<String, List<OcrTextLine>>> recognizePages({
       image.dispose();
     }
     if (shouldStop?.call() ?? false) throw const OcrCancelled();
-    final lines = await engine.recognize(rgba, w, h);
+    final lines = await engine.recognize(rgba, w, h, shouldStop: shouldStop);
+    if (shouldStop?.call() ?? false) throw const OcrCancelled();
     final turns = page.rotation.index;
     final geometry = PageGeometry(
       unrotatedSize: PageGeometry.unrotate(Size(page.width, page.height), turns),
       quarterTurns: turns,
       viewRect: Offset.zero & Size(page.width, page.height),
     );
-    results[id] = [
+    results[id] = withoutExistingText([
       for (final line in lines)
         OcrTextLine(line.text, [for (final p in line.box) geometry.toPage(Offset(p.x / scale, p.y / scale))]),
-    ];
+    ], await _existingText(page));
     onProgress?.call(++done, pageIds.length);
   }
   return results;
+}
+
+/// Sayfada zaten seçilebilir olan karakterlerin kutuları (döndürülmemiş sayfa uzayı).
+Future<List<Rect>> _existingText(PdfPage page) async {
+  final text = await page.loadStructuredText(ensureLoaded: true);
+  final rects = charRectsInPageSpace(text, page);
+  return [
+    for (var i = 0; i < rects.length && i < text.fullText.length; i++)
+      if (text.fullText[i].trim().isNotEmpty && !rects[i].isEmpty) rects[i],
+  ];
+}
+
+/// Sayfada zaten metin olan yerlerdeki OCR satırlarını atar: aynı yazı ikinci kez (görünmez)
+/// eklenseydi arama ve kopyalamada iki kez çıkardı.
+List<OcrTextLine> withoutExistingText(List<OcrTextLine> lines, List<Rect> existing) {
+  if (existing.isEmpty) return lines;
+  bool isCovered(OcrTextLine line) {
+    if (line.quad.length != 4) return false;
+    var inside = 0;
+    final needed = math.max(1, (line.text.replaceAll(RegExp(r'\s+'), '').length * 0.3).ceil());
+    for (final r in existing) {
+      if (_insideQuad(line.quad, r.center) && ++inside >= needed) return true;
+    }
+    return false;
+  }
+
+  return [
+    for (final line in lines)
+      if (!isCovered(line)) line,
+  ];
+}
+
+/// [p] dışbükey dörtgenin içinde mi? (Köşe sırasının yönü önemsiz.)
+bool _insideQuad(List<Offset> quad, Offset p) {
+  var positive = false;
+  var negative = false;
+  for (var i = 0; i < 4; i++) {
+    final a = quad[i];
+    final b = quad[(i + 1) % 4];
+    final cross = (b.dx - a.dx) * (p.dy - a.dy) - (b.dy - a.dy) * (p.dx - a.dx);
+    if (cross > 0) positive = true;
+    if (cross < 0) negative = true;
+  }
+  return !(positive && negative);
 }
 
 // Kapanış üst düzey fonksiyonda oluşur: yalnızca piksel verisini yakalar.
@@ -101,6 +152,45 @@ Uint8List bgraToRgba(Uint8List bgra) {
     out[i + 3] = bgra[i + 3];
   }
   return out;
+}
+
+/// Sayfanın metni, kaydedilmemiş satır düzenlemeleri uygulanmış olarak.
+Future<String> editedPageText(PdfPage page, PageRef ref) async {
+  final edits = ref.overlays.whereType<TextEditOverlay>().toList();
+  if (edits.isEmpty) return await page.loadSearchText(ensureLoaded: true) ?? '';
+  final text = await page.loadStructuredText(ensureLoaded: true);
+  return applyLineEdits(text.fullText, charRectsInPageSpace(text, page), edits);
+}
+
+/// [text] içinde, düzenlenen satırların karakterlerini (konumlarından bulunur: [rects])
+/// yeni metinle değiştirir.
+String applyLineEdits(String text, List<Rect> rects, List<TextEditOverlay> edits) {
+  TextEditOverlay? editAt(int i) {
+    if (i >= rects.length || text[i].trim().isEmpty) return null;
+    return edits.where((e) => e.line.bounds.contains(rects[i].center)).firstOrNull;
+  }
+
+  final out = StringBuffer();
+  final written = <TextEditOverlay>{};
+  TextEditOverlay? previous;
+  var spaces = ''; // karakterler arasındaki, henüz yazılmamış boşluk
+  for (var i = 0; i < text.length; i++) {
+    if (text[i].trim().isEmpty) {
+      spaces += text[i];
+      continue;
+    }
+    final edit = editAt(i);
+    // Düzenlenen satırın kendi kelime araları eski metne aittir.
+    if (edit == null || !identical(edit, previous)) out.write(spaces);
+    spaces = '';
+    if (edit == null) {
+      out.write(text[i]);
+    } else if (written.add(edit)) {
+      out.write(edit.text);
+    }
+    previous = edit;
+  }
+  return '$out$spaces';
 }
 
 /// Belgenin metni (sayfa sırasıyla). Kaydedilmemiş OCR katmanı olan sayfada o katman,

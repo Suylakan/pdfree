@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../document/application/embedded_font.dart';
+import '../../document/presentation/widgets/supported_characters.dart';
 import '../application/editor_tools.dart';
 
 /// Not metnini sorar. İptalde `null`.
@@ -74,7 +77,7 @@ class _TextEntryDialogState extends State<_TextEntryDialog> {
   }
 }
 
-class _TextBoxDialog extends StatefulWidget {
+class _TextBoxDialog extends ConsumerStatefulWidget {
   const _TextBoxDialog({required this.initial, required this.fontSize, required this.color});
 
   final String initial;
@@ -82,13 +85,16 @@ class _TextBoxDialog extends StatefulWidget {
   final int color;
 
   @override
-  State<_TextBoxDialog> createState() => _TextBoxDialogState();
+  ConsumerState<_TextBoxDialog> createState() => _TextBoxDialogState();
 }
 
-class _TextBoxDialogState extends State<_TextBoxDialog> {
+class _TextBoxDialogState extends ConsumerState<_TextBoxDialog> {
   late final _controller = TextEditingController(text: widget.initial);
   late double _fontSize = widget.fontSize;
   late int _color = widget.color;
+
+  /// Son girilenlerden, gömülü fontta olmadığı için alınmayan karakterler.
+  String? _rejected;
 
   @override
   void dispose() {
@@ -99,6 +105,8 @@ class _TextBoxDialogState extends State<_TextBoxDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final coverage = ref.watch(embeddedFontCoverageProvider).value;
+    final rejected = _rejected;
     return AlertDialog(
       title: Text(l10n.textTitle),
       content: SizedBox(
@@ -113,7 +121,20 @@ class _TextBoxDialogState extends State<_TextBoxDialog> {
               minLines: 2,
               maxLines: 8,
               style: TextStyle(fontFamily: 'NotoSans', fontSize: _fontSize.clamp(12, 24), color: Color(_color)),
-              decoration: InputDecoration(hintText: l10n.textHint, border: const OutlineInputBorder()),
+              // Fontta olmayan karakter (ör. emoji) dosyaya kutu olarak yazılırdı.
+              inputFormatters: [
+                SupportedCharacters(
+                  (rune) => coverage?.has(rune) ?? true,
+                  (characters) => setState(() => _rejected = characters),
+                  multiline: true,
+                ),
+              ],
+              decoration: InputDecoration(
+                hintText: l10n.textHint,
+                border: const OutlineInputBorder(),
+                errorText: rejected == null ? null : l10n.editTextUnsupported(rejected),
+                errorMaxLines: 3,
+              ),
             ),
             const SizedBox(height: 16),
             Text(l10n.toolFontSize, style: Theme.of(context).textTheme.labelLarge),

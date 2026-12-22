@@ -95,8 +95,9 @@ void main() {
       final crop = cropQuad(rgba, 40, 20, [(x: 10, y: 5), (x: 30, y: 5), (x: 30, y: 15), (x: 10, y: 15)]);
       expect((crop.width, crop.height), (20, 10));
       expect(crop.rgba[0], closeTo(10 * 5, 6));
-      final tall = cropQuad(rgba, 40, 20, [(x: 0, y: 0), (x: 4, y: 0), (x: 4, y: 20), (x: 0, y: 20)]);
-      expect(tall.width, greaterThan(tall.height), reason: 'dikey metin yatay okunur');
+      final [down, up] = orientedCrops(rgba, 40, 20, 0, [(x: 0, y: 0), (x: 4, y: 0), (x: 4, y: 20), (x: 0, y: 20)]);
+      expect((down.crop.width, down.crop.height), (20, 4), reason: 'dikey metin yatay okunur');
+      expect((up.crop.width, up.crop.height), (20, 4));
     });
 
     test('toplu giriş 48 piksel yükseklik, en az 320 genişlik; gruplar bellek sınırını aşmaz', () {
@@ -151,6 +152,84 @@ void main() {
       expect(looksTurkish(['INÍCIO DA AÇÃO']), isFalse);
       expect(normalizeTurkishOcr('DÍLEKÇE', turkish: true), 'DİLEKÇE');
       expect(normalizeTurkishOcr('DÍLEKÇE', turkish: false), 'DÍLEKÇE');
+    });
+  });
+
+  group('Türkçe düzeltmesinin sınırları', () {
+    test('küçük i içeren ürün adı, birim ve formüller bozulmaz', () {
+      for (final text in ['iOS', 'WiFi', 'HiFi', 'GiB', 'SiO2', 'TiO2', 'LiDAR', '16 GiB RAM', 'iOS VE ANDROID']) {
+        expect(normalizeTurkishOcr(text, turkish: true), text);
+        expect(normalizeTurkishOcr(text, turkish: false), text);
+      }
+    });
+
+    test('kısa kelime, satırda başka büyük harfli kelime varsa düzeltilir', () {
+      expect(normalizeTurkishOcr('BiR ADET', turkish: true), 'BİR ADET');
+      expect(normalizeTurkishOcr('KiRA BEDELi', turkish: true), 'KİRA BEDELİ');
+      expect(normalizeTurkishOcr('BiR', turkish: true), 'BiR', reason: 'tek başına kanıt yetersiz');
+    });
+
+    test('tek bir yanlış "ı" İspanyolca sayfayı Türkçe yapmaz', () {
+      expect(looksTurkish(['El niño comió pan en la cocina y luego salıó al jardín con su madre']), isFalse);
+      expect(looksTurkish(['Bu sözleşme iki taraf arasında imzalanmıştır']), isTrue);
+    });
+  });
+
+  group('okuma sırası', () {
+    OcrBox box(double x, double y, double w, double h, double degrees) {
+      final a = degrees * math.pi / 180;
+      OcrPoint at(double px, double py) => (x: px * math.cos(a) - py * math.sin(a), y: px * math.sin(a) + py * math.cos(a));
+      return OcrBox([at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)], 0.9);
+    }
+
+    test('eğik taramada tablo satırları soldan sağa kalır', () {
+      for (final degrees in [-2.0, -1.0, 0.0, 1.0, 2.0]) {
+        final boxes = [
+          for (var row = 0; row < 12; row++)
+            for (var col = 0; col < 4; col++) box(100 + col * 450.0, 200 + row * 60.0, 300, 34, degrees),
+        ];
+        final shuffled = [...boxes]..shuffle(math.Random(7));
+        expect(sortBoxes(shuffled), boxes, reason: '$degrees°');
+      }
+    });
+  });
+
+  group('dikey satır', () {
+    test('kırpmaların köşeleri okuma yönünü izler', () {
+      final rgba = Uint8List(100 * 200 * 4);
+      const quad = <OcrPoint>[(x: 40, y: 20), (x: 60, y: 20), (x: 60, y: 180), (x: 40, y: 180)];
+      final crops = orientedCrops(rgba, 100, 200, 3, quad);
+      expect(crops, hasLength(2));
+      expect(crops.map((c) => c.box), everyElement(3));
+      expect((crops[0].crop.width, crops[0].crop.height), (160, 20));
+      // Yukarıdan aşağı: sağ üst köşeden başlar, aşağı iner.
+      expect(crops[0].quad, [quad[1], quad[2], quad[3], quad[0]]);
+      // Aşağıdan yukarı: sol alt köşeden başlar.
+      expect(crops[1].quad, [quad[3], quad[0], quad[1], quad[2]]);
+    });
+
+    test('kısa kutu ("1", "I") dik hâliyle de denenir; yatay satırda tek kırpma', () {
+      final rgba = Uint8List(100 * 100 * 4);
+      const digit = <OcrPoint>[(x: 10, y: 10), (x: 25, y: 10), (x: 25, y: 40), (x: 10, y: 40)];
+      final crops = orientedCrops(rgba, 100, 100, 0, digit);
+      expect(crops, hasLength(3));
+      expect(crops.last.quad, digit);
+      expect((crops.last.crop.width, crops.last.crop.height), (15, 30));
+      const line = <OcrPoint>[(x: 10, y: 10), (x: 90, y: 10), (x: 90, y: 30), (x: 10, y: 30)];
+      expect(orientedCrops(rgba, 100, 100, 0, line), hasLength(1));
+    });
+
+    test('iki dönüş birbirinin 180° tersidir', () {
+      final rgba = Uint8List(4 * 8 * 4);
+      for (var i = 0; i < 32; i++) {
+        rgba[i * 4] = i;
+      }
+      const quad = <OcrPoint>[(x: 0, y: 0), (x: 4, y: 0), (x: 4, y: 8), (x: 0, y: 8)];
+      final [down, up, _] = orientedCrops(rgba, 4, 8, 0, quad);
+      final a = [for (var i = 0; i < 32; i++) down.crop.rgba[i * 4]];
+      final b = [for (var i = 0; i < 32; i++) up.crop.rgba[i * 4]];
+      expect(b, a.reversed);
+      expect(a.first, 3, reason: 'sağ üst piksel başa gelir');
     });
   });
 }

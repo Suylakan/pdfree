@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 import 'package:pdfium_flutter/pdfium_flutter.dart';
 
 import '../export/export_plan.dart';
+import '../font_coverage.dart';
 import '../font_rename.dart';
 import '../postprocess/pdf_text_patch.dart';
 import 'text_replace_native.dart';
@@ -21,6 +22,7 @@ class OverlayWriter {
   final int _docAddress;
   final Uint8List? fontBytes;
   FPDF_FONT? _font;
+  late final FontCoverage _coverage = fontBytes == null ? FontCoverage.unknown : FontCoverage.parse(fontBytes!);
 
   /// Son işlemde içerik akışına uygulanacak özgün metin düzenlemeleri.
   final List<PageTextPatch> textPatches = [];
@@ -274,9 +276,15 @@ class OverlayWriter {
         final size = line.height * 0.8;
         final obj = _p.FPDFPageObj_CreateTextObj(_doc, font, size);
         if (obj == ffi.nullptr) continue;
-        final text = _wide(line.text);
+        // Gömülü fontta olmayan karakterler (→, ≥, ✓…) boşluk olarak yazılır, satırın gerçek
+        // metni /ActualText ile verilir: arama ve kopyalama onu kullanır.
+        final complete = line.text.runes.every(_coverage.has);
+        final text = _wide(
+          complete ? line.text : String.fromCharCodes([for (final r in line.text.runes) _coverage.has(r) ? r : 0x20]),
+        );
         _p.FPDFText_SetText(obj, text);
         calloc.free(text);
+        if (!complete) _setActualText(obj, line.text);
         _p.FPDFTextObj_SetTextRenderMode(obj, FPDF_TEXT_RENDERMODE.FPDF_TEXTRENDERMODE_INVISIBLE);
         // Doğal genişlik (dönüşümsüz): satır genişliğine sığdırmak için ölçek.
         var scaleX = 1.0;
@@ -294,6 +302,28 @@ class OverlayWriter {
       calloc.free(bounds);
     }
     return added;
+  }
+
+  /// Nesneyi `/Span <</ActualText …>> BDC … EMC` içine alır (UTF-16BE, BOM'lu).
+  void _setActualText(FPDF_PAGEOBJECT obj, String text) {
+    final name = 'Span'.toNativeUtf8();
+    final key = 'ActualText'.toNativeUtf8();
+    final units = text.codeUnits;
+    final bytes = calloc<ffi.UnsignedChar>(2 + units.length * 2);
+    bytes[0] = 0xFE;
+    bytes[1] = 0xFF;
+    for (final (i, unit) in units.indexed) {
+      bytes[2 + i * 2] = unit >> 8;
+      bytes[3 + i * 2] = unit & 0xFF;
+    }
+    final mark = _p.FPDFPageObj_AddMark(obj, name.cast());
+    if (mark != ffi.nullptr) {
+      _p.FPDFPageObjMark_SetBlobParam(_doc, obj, mark, key.cast(), bytes, 2 + units.length * 2);
+    }
+    calloc
+      ..free(name)
+      ..free(key)
+      ..free(bytes);
   }
 
   void _setFill(FPDF_PAGEOBJECT obj, int argb) => _p.FPDFPageObj_SetFillColor(
