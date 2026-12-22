@@ -47,7 +47,8 @@ dependencies:
   # PDF şifreleme (AES-256) için saf Dart kriptografi (MIT)
   pointycastle: ^4.0.0
   # Aşama 3: cihaz üzerinde OCR (PaddleOCR modelleri, Microsoft ONNX Runtime; MIT)
-  flutter_onnxruntime: ^1.10.0
+  # Sabit sürüm: tool/fetch_onnxruntime.py ile alınan ONNX Runtime 1.28.0 ile eşleşmeli.
+  flutter_onnxruntime: 1.10.0
 
   intl: any
   path: any

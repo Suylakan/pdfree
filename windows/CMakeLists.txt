@@ -49,26 +49,22 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# OCR: ONNX Runtime, Microsoft'un resmî NuGet paketinden (tool/fetch_onnxruntime.py).
+# Eklentinin "sistem ONNX Runtime" yolu kullanılır; üçüncü taraf aynadan indirme yapılmaz.
+set(PDFREE_ORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
+if(NOT EXISTS "${PDFREE_ORT_DIR}/lib/onnxruntime.dll")
+  message(FATAL_ERROR "ONNX Runtime yok. Önce çalıştırın: python tool/fetch_onnxruntime.py")
+endif()
+set(ONNXRUNTIME_ROOT_DIR "${PDFREE_ORT_DIR}" CACHE PATH "ONNX Runtime root directory" FORCE)
+set(USE_SYSTEM_ONNXRUNTIME ON CACHE BOOL "Use system-installed ONNX Runtime" FORCE)
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
-# OCR: ONNX Runtime, Microsoft'un resmî NuGet paketinden (tool/fetch_onnxruntime_windows.py).
-# Eklentinin "sistem ONNX Runtime" yolu kullanılır; üçüncü taraf aynadan indirme yapılmaz.
-set(PDFREE_ORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
-if(NOT EXISTS "${PDFREE_ORT_DIR}/lib/onnxruntime.dll")
-  message(FATAL_ERROR "ONNX Runtime yok. Önce çalıştırın: python tool/fetch_onnxruntime_windows.py")
-endif()
-set(ONNXRUNTIME_ROOT_DIR "${PDFREE_ORT_DIR}" CACHE PATH "ONNX Runtime root directory" FORCE)
-set(USE_SYSTEM_ONNXRUNTIME ON CACHE BOOL "Use system-installed ONNX Runtime" FORCE)
-
 include(flutter/generated_plugins.cmake)
-
-# Sistem yolunda eklenti DLL'i pakete koymaz: uygulama yanına biz kopyalarız.
-install(FILES "${PDFREE_ORT_DIR}/lib/onnxruntime.dll" "${PDFREE_ORT_DIR}/lib/onnxruntime_providers_shared.dll"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 
 
 # === Installation ===
@@ -93,6 +89,11 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
+
+# "Sistem" yolunda eklenti ONNX Runtime'ı pakete koymaz: uygulamanın yanına biz kopyalarız.
+# (Kurulum klasörü yukarıda belli olduktan SONRA olmalı.)
+install(FILES "${PDFREE_ORT_DIR}/lib/onnxruntime.dll" "${PDFREE_ORT_DIR}/lib/onnxruntime_providers_shared.dll"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"

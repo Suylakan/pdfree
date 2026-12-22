@@ -14,7 +14,7 @@ void registerBundledLicenses() {
     final ort = await rootBundle.loadString('assets/licenses/onnxruntime_mit.txt');
     yield LicenseEntryWithLineBreaks(const ['ONNX Runtime'], ort);
     try {
-      // ONNX Runtime'ın içine derlenmiş kitaplıkların bildirimleri (tool/fetch_onnxruntime_windows.py getirir).
+      // ONNX Runtime'ın içine derlenmiş kitaplıkların bildirimleri (tool/fetch_onnxruntime.py getirir).
       final notices = await rootBundle.loadString('assets/licenses/onnxruntime_third_party_notices.txt');
       yield LicenseEntryWithLineBreaks(const ['ONNX Runtime'], notices);
     } catch (_) {}

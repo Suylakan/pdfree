@@ -72,7 +72,28 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+# OCR: ONNX Runtime, Microsoft'un resmî NuGet paketinden (tool/fetch_onnxruntime.py).
+# Değişkenler önceden verilince eklenti üçüncü taraf aynadan indirme yapmaz.
+# (Derleme bilgisayarında pkg-config'te kayıtlı bir onnxruntime varsa eklenti önce onu kullanır.)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" OR FLUTTER_TARGET_PLATFORM STREQUAL "linux-arm64")
+  set(PDFREE_ORT_ARCH "arm64")
+else()
+  set(PDFREE_ORT_ARCH "x64")
+endif()
+set(PDFREE_ORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
+set(PDFREE_ORT_LIB "${PDFREE_ORT_DIR}/${PDFREE_ORT_ARCH}/libonnxruntime.so")
+if(NOT EXISTS "${PDFREE_ORT_LIB}")
+  message(FATAL_ERROR "ONNX Runtime yok. Önce çalıştırın: python3 tool/fetch_onnxruntime.py linux")
+endif()
+set(USE_SYSTEM_ONNXRUNTIME ON CACHE BOOL "Use system-installed ONNX Runtime" FORCE)
+set(ONNXRUNTIME_LIBRARY "${PDFREE_ORT_LIB}" CACHE FILEPATH "ONNX Runtime library" FORCE)
+set(ONNXRUNTIME_INCLUDE_DIR "${PDFREE_ORT_DIR}/include" CACHE PATH "ONNX Runtime include directory" FORCE)
+
 include(flutter/generated_plugins.cmake)
+
+# Eklenti, kitaplığı kendi yanında (paketin lib/ klasörü) SONAME'iyle arar.
+set_target_properties(flutter_onnxruntime_plugin PROPERTIES
+  BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
 
 
 # === Installation ===
@@ -105,6 +126,10 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endforeach(bundled_library)
+
+# Sistem yolunda eklenti ONNX Runtime'ı pakete koymaz: SONAME adıyla biz koyarız.
+install(FILES "${PDFREE_ORT_LIB}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  RENAME "libonnxruntime.so.1" COMPONENT Runtime)
 
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
