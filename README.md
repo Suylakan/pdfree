@@ -23,9 +23,12 @@ Android, iOS, Windows, macOS ve Linux için tek kod tabanı (Flutter).
 | 2 | Resimlerden PDF ve kamerayla belge tarama (kenar bulma, filtreler) | ✅ |
 | 2 | Sayfaları resim olarak kaydetme (PNG / JPEG, 72–300 dpi) | ✅ |
 | 2 | Şifre ekleme / kaldırma (AES-256) | ✅ |
-| 3 | Metin düzenleme, OCR | ⏳ |
+| 3 | Metin düzenleme (özgün satırı yerinde değiştirme) | ✅ |
+| 3 | OCR: taranmış sayfaları aranabilir yapma (cihaz üzerinde, Türkçe) | ✅ |
+| 3 | Belgenin metnini gösterme ve kopyalama | ✅ |
 
-Ayrıntılı özellik listesi ve test adımları: [Aşama 1](docs/ASAMA1_TEST_REHBERI.md), [Aşama 2](docs/ASAMA2_TEST_REHBERI.md)
+Ayrıntılı özellik listesi ve test adımları: [Aşama 1](docs/ASAMA1_TEST_REHBERI.md), [Aşama 2](docs/ASAMA2_TEST_REHBERI.md),
+[Aşama 3](docs/ASAMA3_TEST_REHBERI.md)
 
 ## Geliştirme
 
@@ -37,6 +40,7 @@ Visual Studio C++ araçları ve Windows SDK; Android için NDK.
 
 ```powershell
 flutter pub get
+python tool\fetch_onnxruntime.py   # bir kez: OCR için Microsoft'un resmî ONNX Runtime'ı (Windows / Linux)
 flutter run -d windows
 flutter test
 ```
@@ -48,6 +52,7 @@ lib/
 ├── app/            # uygulama kabuğu: tema, yönlendirme, kısayollar
 ├── core/           # özelliklerden bağımsız altyapı
 │   ├── pdf/        # ★ PDF işlemleri katmanı (PdfEngine arayüzü + pdfrx/PDFium uygulaması)
+│   ├── ocr/        # cihaz üzerinde metin tanıma (PaddleOCR modelleri + ONNX Runtime)
 │   ├── files/      # dosya seçme, doğrulama, güvenli kaydetme
 │   ├── history/    # geri al / yinele
 │   └── storage/    # cihazda küçük kalıcı veriler
@@ -63,7 +68,8 @@ Kaydetme üç adımdır:
    değerlerini yazar, sayfaları içe aktarır / siler / sıralar / döndürür, işaretlemeleri
    ekler. Yer imleri, form alanları ve belge bilgileri korunur.
 2. **PDF temizleyici** (`lib/core/pdf/postprocess/`, saf Dart, ayrı isolate): silinen
-   sayfaların ve eski form değerlerinin artıklarını atar, kayıpsız sıkıştırır, istenirse
+   sayfaların ve eski form değerlerinin artıklarını atar, düzenlenen metni içerik akışında
+   yerinde değiştirir (akışın geri kalanı bayt bayt aynı kalır), kayıpsız sıkıştırır, istenirse
    resimleri yeniden sıkıştırır ve AES-256 ile şifreler.
 3. Sonuç yeniden açılıp doğrulanır, geçici dosyadan atomik olarak yerine taşınır.
    Orijinal dosyanın üzerine yazmadan önce her zaman onay istenir.
