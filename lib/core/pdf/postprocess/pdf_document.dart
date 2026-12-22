@@ -501,6 +501,58 @@ class PdfInputDocument {
     return data;
   }
 
+  /// İçerik akışını çözer: Flate, ASCII85, ASCIIHex, LZW, RunLength zincirleri.
+  /// Çıktı [maxOutput] baytı aşarsa ya da filtre desteklenmiyorsa [PdfFormatException].
+  Uint8List decodeContent(PdfStream stream, {int maxOutput = 128 * 1024 * 1024}) {
+    final filters = filterNames(resolve(stream.dict['Filter']));
+    final parmsValue = resolve(stream.dict['DecodeParms']) ?? resolve(stream.dict['DP']);
+    var data = readRaw(stream);
+    for (var i = 0; i < filters.length; i++) {
+      final parms = parmsValue is List
+          ? (i < parmsValue.length ? resolve(parmsValue[i]) : null)
+          : (i == 0 ? parmsValue : null);
+      int parm(String key, int fallback) => parms is PdfDict ? asInt(resolve(parms[key])) ?? fallback : fallback;
+      switch (filters[i]) {
+        case 'FlateDecode' || 'Fl':
+          data = inflateBytesLimited(data, maxOutput: maxOutput);
+        case 'LZWDecode' || 'LZW':
+          data = decodeLzw(data, maxOutput: maxOutput, earlyChange: parm('EarlyChange', 1) != 0);
+        case 'ASCII85Decode' || 'A85':
+          data = decodeAscii85(data);
+        case 'ASCIIHexDecode' || 'AHx':
+          data = decodeAsciiHex(data);
+        case 'RunLengthDecode' || 'RL':
+          data = decodeRunLength(data, maxOutput: maxOutput);
+        default:
+          throw PdfFormatException('Desteklenmeyen filtre: ${filters[i]}');
+      }
+      final predictor = parm('Predictor', 1);
+      if (predictor > 1) {
+        data = undoPredictor(
+          data,
+          predictor: predictor,
+          colors: parm('Colors', 1),
+          bitsPerComponent: parm('BitsPerComponent', 8),
+          columns: parm('Columns', 1),
+        );
+      }
+    }
+    return data;
+  }
+
+  /// Belgeye yeni bir akış ekler (sıkıştırılmış olarak yazılır); başvurusunu döndürür.
+  PdfRef addStream(Uint8List data) {
+    final num = maxObjectNumber + 1;
+    final packed = deflateBytes(data);
+    entries[num] = const XrefEntry.offset(-1, 0);
+    _cache[num] = PdfStream(
+      PdfDict({'Filter': const PdfName('FlateDecode'), 'Length': packed.length}),
+      length: packed.length,
+      data: packed,
+    );
+    return PdfRef(num, 0);
+  }
+
   _ObjectStream _objectStream(int num) {
     final cached = _objectStreams[num];
     if (cached != null) return cached;

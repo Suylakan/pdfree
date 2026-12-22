@@ -750,6 +750,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editTextHint => 'Enter: apply · Esc: cancel';
 
   @override
+  String saveTextEditUnsupported(int page) {
+    return 'The text on page $page can\'t be changed safely because of how this PDF is built. Nothing was saved, to avoid damaging the page; undo the text edit on that page and save again.';
+  }
+
+  @override
+  String get saveTextEditGlyph =>
+      'Some characters in the edited text (such as symbols or emoji) are not in the embedded font. Remove them and save again.';
+
+  @override
   String get saveTextEditMismatch =>
       'The edited text was not found in the file (it may have changed outside the app). Reopen the document and try again.';
 

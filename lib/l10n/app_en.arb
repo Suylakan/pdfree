@@ -224,6 +224,8 @@
   "editTextNoLine": "There is no editable line here",
   "editTextDialogTitle": "Edit line",
   "editTextHint": "Enter: apply · Esc: cancel",
+  "saveTextEditUnsupported": "The text on page {page} can't be changed safely because of how this PDF is built. Nothing was saved, to avoid damaging the page; undo the text edit on that page and save again.",
+  "saveTextEditGlyph": "Some characters in the edited text (such as symbols or emoji) are not in the embedded font. Remove them and save again.",
   "saveTextEditMismatch": "The edited text was not found in the file (it may have changed outside the app). Reopen the document and try again.",
   "editTextRestore": "Restore original text"
 }

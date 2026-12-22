@@ -12,6 +12,7 @@ import 'pdf_filters.dart';
 import 'pdf_gc.dart';
 import 'pdf_image_recompress.dart';
 import 'pdf_objects.dart';
+import 'pdf_text_patch.dart';
 import 'pdf_writer.dart';
 
 /// PDFium'un tam kaydını son işlemden geçiren saf Dart yeniden yazıcı.
@@ -26,12 +27,19 @@ import 'pdf_writer.dart';
 enum ImageCompression { none, high, balanced, small }
 
 class RewriteOptions {
-  const RewriteOptions({this.imageCompression = ImageCompression.none, this.userPassword});
+  const RewriteOptions({
+    this.imageCompression = ImageCompression.none,
+    this.userPassword,
+    this.textPatches = const [],
+  });
 
   final ImageCompression imageCompression;
 
   /// null or empty = no encryption. Otherwise AES-256 (V5/R6), owner password = user password, all permissions.
   final String? userPassword;
+
+  /// İçerik akışına yerinde uygulanacak özgün metin düzenlemeleri.
+  final List<PageTextPatch> textPatches;
 }
 
 class RewriteResult {
@@ -201,6 +209,10 @@ class _RewriteJob {
     final inputBytes = File(inputPath).lengthSync();
     _doc = PdfInputDocument.open(inputPath);
     try {
+      // 0) Metin düzenlemeleri: eski akışlar sahipsiz kalır ve aşağıda atılır.
+      if (options.textPatches.isNotEmpty) {
+        applyTextPatches(_doc, PdfGarbageCollector.pageNumbers(_doc), options.textPatches);
+      }
       // 1) Canlı/ölü nesneler, anahat budama, ulaşılabilirlik.
       _gc = PdfGarbageCollector(_doc)..run();
       _report(0.1);

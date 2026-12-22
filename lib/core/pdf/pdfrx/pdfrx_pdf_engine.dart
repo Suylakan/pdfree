@@ -12,6 +12,7 @@ import '../export/export_plan.dart';
 import '../models/form_field.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
+import '../postprocess/pdf_text_patch.dart';
 import '../postprocess/rewriter_post_processor.dart';
 import '../text_lines.dart';
 import 'form_read_task.dart';
@@ -224,8 +225,9 @@ class PdfrxPdfEngine implements PdfEngine {
       }
 
       final raw = p.join(work.path, 'raw.pdf');
+      final List<PageTextPatch> patches;
       try {
-        await _runNative(plan, sources, raw, baseId: plan.baseSourceId);
+        patches = await _runNative(plan, sources, raw, baseId: plan.baseSourceId);
       } catch (_) {
         await SafeFileWriter.discard(temp);
         rethrow;
@@ -238,9 +240,12 @@ class PdfrxPdfEngine implements PdfEngine {
             temp,
             password: plan.password,
             compression: plan.compression,
+            textPatches: patches,
             onProgress: onProgress == null ? null : (v) => onProgress(0.3 + v * 0.65),
           );
           await _validate(temp, plan.pages.length, plan.password);
+        } on TextPatchException catch (e) {
+          throw TextEditUnsupportedException(e.pageIndex);
         } catch (_) {
           // Son işlem başarısız: şifre istenmişse şifresiz dosya ÜRETİLMEZ.
           if (plan.password?.isNotEmpty ?? false) rethrow;
@@ -248,11 +253,15 @@ class PdfrxPdfEngine implements PdfEngine {
           // formlar kaybolur). Ortak kaynak artıkları için yine temizleyiciden geçirilir;
           // o da olmazsa ham çıktı son çare olarak kullanılır.
           final fallback = p.join(work.path, 'fallback.pdf');
-          await _runNative(plan, sources, fallback, baseId: null);
+          final fallbackPatches = await _runNative(plan, sources, fallback, baseId: null);
           try {
-            await _postProcess(fallback, temp, compression: plan.compression);
+            await _postProcess(fallback, temp, compression: plan.compression, textPatches: fallbackPatches);
             await _validate(temp, plan.pages.length, null);
+          } on TextPatchException catch (e) {
+            throw TextEditUnsupportedException(e.pageIndex);
           } catch (_) {
+            // Ham çıktıda metin düzenlemeleri henüz uygulanmamıştır: öyle kaydedilemez.
+            if (fallbackPatches.isNotEmpty) rethrow;
             await File(fallback).copy(temp);
             await _validate(temp, plan.pages.length, null);
           }
@@ -273,11 +282,13 @@ class PdfrxPdfEngine implements PdfEngine {
   /// - Ana belgeden sayfa çıkarıldıysa: PDFium silinen sayfanın içeriğini dosyada
   ///   bırakır (gizlilik); temizlenmeli.
   /// - Form değiştiyse: alanların ESKİ görünümleri (eski değerler) sahipsiz nesne olarak kalır.
-  /// - Şifre ya da sıkıştırma istendiyse.
+  /// - Özgün metin düzenlendiyse, şifre ya da sıkıştırma istendiyse.
   bool _needsPostProcess(ExportPlan plan) {
     if (plan.password?.isNotEmpty ?? false) return true;
     if (plan.compression != CompressionLevel.none) return true;
     if (plan.formEdits.isNotEmpty) return true;
+    // Özgün metin düzenlemeleri son işlemde uygulanır; eski metnin akışı da orada atılır.
+    if (plan.pages.any((page) => page.ops.any((op) => op is ReplaceTextOp))) return true;
     // Herhangi bir kaynaktan (ana belge ya da birleştirilen dosya) yalnızca bazı sayfalar
     // alındıysa: PDFium sayfa içe aktarırken ortak /Resources sözlüğünü TÜMÜYLE kopyalar,
     // atılan sayfaların resimleri de gelir; temizlenmeli.
@@ -324,7 +335,7 @@ class PdfrxPdfEngine implements PdfEngine {
     return result;
   }
 
-  Future<void> _runNative(ExportPlan plan, Map<String, NativeSource> sources, String outPath, {String? baseId}) async {
+  Future<List<PageTextPatch>> _runNative(ExportPlan plan, Map<String, NativeSource> sources, String outPath, {String? baseId}) async {
     final job = NativeExportJob(
       sources: sources,
       baseId: baseId,
@@ -342,8 +353,12 @@ class PdfrxPdfEngine implements PdfEngine {
           if (plan.pages[i].ops.isNotEmpty) (i, plan.pages[i].ops),
       ],
     );
-    final error = await _runner.computeCooperativeTask(createNativeExportTask, job);
-    if (error != null) throw isTextEditMismatch(error) ? const TextEditMismatchException() : PdfException(error);
+    final result = await _runner.computeCooperativeTask(createNativeExportTask, job);
+    final error = result.error;
+    if (error == null) return result.textPatches;
+    if (isTextEditMismatch(error)) throw const TextEditMismatchException();
+    if (isTextEditGlyphs(error)) throw const TextEditGlyphException();
+    throw PdfException(error);
   }
 
   /// Üretilen dosya PDFium ile açılıp sayfa sayısı doğrulanır (bozuk dosya asla kaydedilmez).

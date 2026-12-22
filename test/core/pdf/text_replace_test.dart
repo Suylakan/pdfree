@@ -136,7 +136,7 @@ void main() {
     // Karışık satırda kalın biçim korunur, sonraki grup genişlik farkı kadar kayar.
     final mixed = after[2];
     expect(mixed.runs, hasLength(3));
-    expect(mixed.objects.first.text, 'Normal ');
+    expect(mixed.objects.first.text, 'Normal', reason: 'PDFium\'un eklediği boşluk nesnenin metni değildir');
     expect(mixed.objects[1].fontName, 'Helvetica-Bold');
     expect(mixed.objects.last.origin.dx, greaterThan(lines[2].objects.last.origin.dx));
 
@@ -146,6 +146,15 @@ void main() {
     await doc.dispose();
     expect(text, isNot(contains('2025')));
     expect(text, contains('Invoice total 2026'));
+  });
+
+  test('boşluk glifi olmayan alt küme font: kelimeler aralıkla ayrılır, kutu çizilmez', () async {
+    final (engine, source, lines) = await open(await sample());
+    final out = await save(engine, source, {lines[1]: 'dünya dünya Merhaba'}, 'nospace.pdf');
+    final (_, _, after) = await open(out);
+    final line = after.firstWhere((l) => l.text.contains('Merhaba'));
+    expect(line.text, 'dünya dünya Merhaba');
+    expect(line.objects.map((o) => o.fontName).toSet(), {lines[1].first.fontName}, reason: 'özgün font yeterli');
   });
 
   test('alt kümede olmayan harfler: gömülü Noto Sans yedeğine geçilir', () async {
@@ -159,7 +168,9 @@ void main() {
     expect(turkish.first.origin.dx, closeTo(72, 0.5));
     expect(turkish.first.fontSize, closeTo(20, 0.01));
     final merhaba = after.firstWhere((l) => l.text.startsWith('Merhaba'));
-    expect(merhaba.first.fontName, kEmbeddedFontName);
+    // Dokunulmayan kelime özgün fontuyla kalır, yalnızca değişen kısım yedek fonta geçer.
+    expect(merhaba.first.fontName, lines[1].first.fontName);
+    expect(merhaba.objects.last.fontName, kEmbeddedFontName);
 
     // Gerçekten çiziliyor mu? (Belgede "NotoSans-Regular" adlı ALT KÜME font varken PDFium
     // fontları ada göre eşleyip yanlış glifler çiziyordu.) Satır bandında mürekkep oranı.

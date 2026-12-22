@@ -1,5 +1,6 @@
 import '../export/export_plan.dart';
 import 'pdf_rewriter.dart';
+import 'pdf_text_patch.dart';
 
 /// Kaydetmenin son adımı: PDFium çıktısını temizler (silinen sayfaların artıkları),
 /// sıkıştırır ve gerekirse AES-256 ile şifreler. Arka plan isolate'inde çalışır.
@@ -10,6 +11,7 @@ Future<void> rewriterPostProcessor(
   String output, {
   String? password,
   CompressionLevel compression = CompressionLevel.none,
+  List<PageTextPatch> textPatches = const [],
   void Function(double progress)? onProgress,
 }) async {
   await rewritePdf(
@@ -23,6 +25,7 @@ Future<void> rewriterPostProcessor(
         CompressionLevel.small => ImageCompression.small,
       },
       userPassword: (password?.isEmpty ?? true) ? null : password,
+      textPatches: textPatches,
     ),
     onProgress: onProgress,
   );

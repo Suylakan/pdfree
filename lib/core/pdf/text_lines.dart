@@ -115,28 +115,34 @@ class PdfTextLine {
   double alongOf(Offset p) => (p - first.origin).dx * first.direction.dx + (p - first.origin).dy * first.direction.dy;
 }
 
-/// Bir satırdaki düzenlemenin PDF'e uygulanacak en küçük hâli: [firstRun]..[lastRun]
-/// biçim grupları kaldırılıp yerine [replacement] yazılır; sonraki gruplar kayar.
+/// Bir satırdaki düzenlemenin PDF'e uygulanacak en küçük hâli: [first]..[last] nesneleri
+/// kaldırılıp yerine [replacement] yazılır; sonraki nesneler genişlik farkı kadar kayar.
 @immutable
 class TextLineEdit {
-  const TextLineEdit(this.firstRun, this.lastRun, this.replacement);
+  const TextLineEdit(this.first, this.last, this.replacement, {this.closesGap = false});
 
-  final int firstRun;
-  final int lastRun;
+  /// Satırdaki nesne dizinleri (kapalı aralık).
+  final int first;
+  final int last;
   final String replacement;
+
+  /// Değişiklik [last]'tan sonraki boşluğu da kapsıyor: sonraki nesne yeni metnin hemen
+  /// ardına gelir (boşluk korunmaz).
+  final bool closesGap;
 
   @override
   bool operator ==(Object other) =>
       other is TextLineEdit &&
-      other.firstRun == firstRun &&
-      other.lastRun == lastRun &&
-      other.replacement == replacement;
+      other.first == first &&
+      other.last == last &&
+      other.replacement == replacement &&
+      other.closesGap == closesGap;
 
   @override
-  int get hashCode => Object.hash(firstRun, lastRun, replacement);
+  int get hashCode => Object.hash(first, last, replacement, closesGap);
 
   @override
-  String toString() => 'TextLineEdit($firstRun..$lastRun, "$replacement")';
+  String toString() => 'TextLineEdit($first..$last, "$replacement"${closesGap ? ', closesGap' : ''})';
 }
 
 /// Metin nesnelerini satırlara ayırır (okuma sırasıyla: yukarıdan aşağı, soldan sağa).
@@ -239,11 +245,12 @@ PdfTextLine buildTextLine(List<PdfTextObject> objects) {
   return PdfTextLine(objects: objects, text: buffer.toString(), ranges: ranges, runs: runs);
 }
 
-/// [line] metninin [newText] olması için en az biçim grubunu yeniden yazan düzenlemeyi bulur.
+/// [line] metninin [newText] olması için en az nesneyi yeniden yazan düzenlemeyi bulur.
 /// Değişiklik yoksa `null`.
 ///
-/// Ortak baş ve son ekler korunur; değişen bölgeye dokunan gruplar (bölge iki grup
-/// arasındaki boşluğa denk geliyorsa iki komşu grup) birlikte yeniden yazılır.
+/// Ortak baş ve son ekler korunur; yalnızca değişen bölgeye dokunan nesneler yeniden
+/// yazılır (dokunulmayan kelimeler kendi yerinde / aralığında kalır). İki nesne arasındaki
+/// boşluk değiştiyse soldaki nesne büyür.
 TextLineEdit? planLineEdit(PdfTextLine line, String newText) {
   final old = line.text;
   if (old == newText) return null;
@@ -261,37 +268,35 @@ TextLineEdit? planLineEdit(PdfTextLine line, String newText) {
   // Vekil çiftin (emoji vb.) ortasından bölme.
   if (prefix > 0 && prefix < old.length && _isLowSurrogate(old.codeUnitAt(prefix))) prefix--;
   if (suffix > 0 && old.length - suffix > 0 && _isLowSurrogate(old.codeUnitAt(old.length - suffix))) suffix--;
-  final changeStart = prefix;
-  final changeEnd = old.length - suffix; // [changeStart, changeEnd) eski metinde değişen bölge
-  final runs = line.runs;
+  final start = prefix;
+  final end = old.length - suffix; // [start, end) eski metinde değişen bölge
+  final ranges = line.ranges;
 
-  int firstRun;
-  int lastRun;
-  if (changeStart == changeEnd) {
-    // Saf ekleme: noktayı içeren (ya da onunla biten) ilk grup büyür.
-    firstRun = runs.indexWhere((r) => r.start <= changeStart && changeStart <= r.end);
-    if (firstRun < 0) firstRun = changeStart <= runs.first.start ? 0 : runs.length - 1;
-    lastRun = firstRun;
+  int first;
+  int last;
+  if (start == end) {
+    // Saf ekleme: noktayı içeren (ya da onunla biten) ilk nesne büyür.
+    first = ranges.indexWhere((r) => r.$1 <= start && start <= r.$2);
+    if (first < 0) first = start <= ranges.first.$1 ? 0 : ranges.length - 1;
+    last = first;
   } else {
-    final affected = <int>[];
-    for (var i = 0; i < runs.length; i++) {
-      final r = runs[i];
-      if (r.start < changeEnd && changeStart < r.end) affected.add(i);
-      // Gruplar arası boşluğa dokunan değişiklik iki komşuyu da kapsar.
-      if (i + 1 < runs.length) {
-        final gapStart = r.end;
-        final gapEnd = runs[i + 1].start;
-        if (gapStart < gapEnd && gapStart < changeEnd && changeStart < gapEnd) affected.addAll([i, i + 1]);
-      }
-    }
-    if (affected.isEmpty) affected.add(changeStart >= old.length ? runs.length - 1 : 0);
-    firstRun = affected.reduce(math.min);
-    lastRun = affected.reduce(math.max);
+    first = ranges.indexWhere((r) => r.$2 > start);
+    if (first < 0) first = ranges.length - 1;
+    last = ranges.lastIndexWhere((r) => r.$1 < end);
+    if (last < 0) last = 0;
+    // Değişen bölge soldaki boşlukta başlıyorsa soldaki nesne de katılır.
+    if (first > 0 && start < ranges[first].$1) first--;
+    if (last < first) last = first;
   }
-  final from = runs[firstRun].start;
-  final to = runs[lastRun].end;
+  final closesGap = start != end && last + 1 < ranges.length && end > ranges[last].$2;
+  final from = ranges[first].$1;
+  final to = closesGap ? ranges[last + 1].$1 : ranges[last].$2;
   final replacement = newText.substring(from, newText.length - (old.length - to));
-  return TextLineEdit(firstRun, lastRun, replacement);
+  // Soldaki nesne yalnızca boşluk için katıldıysa ve metni değişmediyse yeniden yazılmaz.
+  if (!closesGap && last > first && replacement == old.substring(from, ranges[first].$2)) {
+    return TextLineEdit(first + 1, last, '');
+  }
+  return TextLineEdit(first, last, replacement, closesGap: closesGap);
 }
 
 bool _isLowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;

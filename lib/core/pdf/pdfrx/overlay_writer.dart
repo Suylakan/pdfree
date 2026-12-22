@@ -8,6 +8,7 @@ import 'package:pdfium_flutter/pdfium_flutter.dart';
 
 import '../export/export_plan.dart';
 import '../font_rename.dart';
+import '../postprocess/pdf_text_patch.dart';
 import 'text_replace_native.dart';
 
 /// İşaretleme / metin / resim / imza içeriklerini bir PDFium belgesinin sayfalarına yazar.
@@ -20,6 +21,9 @@ class OverlayWriter {
   final int _docAddress;
   final Uint8List? fontBytes;
   FPDF_FONT? _font;
+
+  /// Son işlemde içerik akışına uygulanacak özgün metin düzenlemeleri.
+  final List<PageTextPatch> textPatches = [];
 
   PDFium get _p => pdfiumBindings;
   FPDF_DOCUMENT get _doc => FPDF_DOCUMENT.fromAddress(_docAddress);
@@ -58,9 +62,14 @@ class OverlayWriter {
         _addNote(page, op, toPdf);
       }
       // Özgün metin düzenlemeleri, yeni nesneler eklenmeden önce (nesne dizinleri bozulmasın).
+      // Özgün nesneler değiştirilmez: yalnızca yeni metin eklenir, kalanı son işlemde.
       final edits = [for (final op in ops.whereType<ReplaceTextOp>()) ...op.lines];
       if (edits.isNotEmpty) {
-        contentChanged |= TextReplacer(_doc, _loadFont).apply(page, edits, left: left, top: top);
+        final patch = TextReplacer(_doc, _loadFont).prepare(page, pageIndex, edits, left: left, top: top);
+        if (patch != null) {
+          textPatches.add(patch);
+          contentChanged |= patch.edits.any((e) => e.any((l) => l.pieces.isNotEmpty));
+        }
       }
       final ordered = ops.where((o) => o is TextOp || o is ImageOp || o is PathOp || o is InvisibleTextOp);
       for (final op in ordered) {

@@ -89,25 +89,36 @@ void main() {
       expect(planLineEdit(line(mixed), 'Normal kalın yazı'), isNull);
     });
 
-    test('tek gruptaki değişiklik yalnızca o grubu yeniden yazar', () {
+    test('tek nesnedeki değişiklik yalnızca o nesneyi yeniden yazar', () {
       expect(planLineEdit(line(mixed), 'Normal KALIN yazı'), const TextLineEdit(1, 1, 'KALIN'));
       expect(planLineEdit(line(mixed), 'Normal kalın yazılar'), const TextLineEdit(2, 2, ' yazılar'));
       expect(planLineEdit(line(mixed), 'Anormal kalın yazı'), const TextLineEdit(0, 0, 'Anormal '));
     });
 
-    test('grupları aşan değişiklik ilk grubun biçimiyle birleştirilir', () {
+    test('nesneleri aşan değişiklik ilk nesnenin biçimiyle birleştirilir', () {
       expect(planLineEdit(line(mixed), 'Normal ince yazı'), const TextLineEdit(1, 1, 'ince'));
       expect(planLineEdit(line(mixed), 'Normalkalınyazı'), const TextLineEdit(0, 2, 'Normalkalınyazı'));
       expect(planLineEdit(line(mixed), ''), const TextLineEdit(0, 2, ''));
     });
 
-    test('eklenen boşluk iki grubun arasındaysa sağdaki gruba eklenir', () {
+    test('nesneler arasındaki boşluk', () {
       final spaced = line([obj(0, 'A', 10, 100), obj(1, 'B', 20, 100, font: 2)]);
       expect(spaced.text, 'A B');
       expect(planLineEdit(spaced, 'A XB'), const TextLineEdit(1, 1, 'XB'));
       expect(planLineEdit(spaced, 'AX B'), const TextLineEdit(0, 0, 'AX'));
-      // Aradaki (eklenmiş) boşluk silinirse iki grup birleşir.
-      expect(planLineEdit(spaced, 'AB'), const TextLineEdit(0, 1, 'AB'));
+      // Aradaki boşluk silinirse / değişirse sağdaki nesne biçimiyle kalır, yalnızca yaklaşır.
+      expect(planLineEdit(spaced, 'AB'), const TextLineEdit(0, 0, 'A', closesGap: true));
+      expect(planLineEdit(spaced, 'A-B'), const TextLineEdit(0, 0, 'A-', closesGap: true));
+    });
+
+    test('dokunulmayan kelimeler yeniden yazılmaz', () {
+      final words = line([obj(0, 'bir', 10, 100), obj(1, 'iki', 30, 100), obj(2, 'üç', 50, 100)]);
+      expect(words.text, 'bir iki üç');
+      expect(planLineEdit(words, 'bir İKİ üç'), const TextLineEdit(1, 1, 'İKİ'));
+      expect(planLineEdit(words, 'bir üç'), const TextLineEdit(1, 1, '', closesGap: true));
+      expect(planLineEdit(words, 'bir iki'), const TextLineEdit(2, 2, ''));
+      expect(planLineEdit(words, 'birüç'), const TextLineEdit(0, 1, 'bir', closesGap: true));
+      expect(planLineEdit(words, 'iki üç'), const TextLineEdit(0, 0, '', closesGap: true));
     });
 
     test('vekil çift (emoji) ortadan bölünmez', () {

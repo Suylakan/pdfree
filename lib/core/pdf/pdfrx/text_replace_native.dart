@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import 'package:pdfium_flutter/pdfium_flutter.dart';
 
 import '../export/export_plan.dart';
+import '../postprocess/pdf_text_patch.dart';
 import '../text_lines.dart';
 import 'native_util.dart';
 import 'text_objects_native.dart';
@@ -13,14 +14,20 @@ import 'text_objects_native.dart';
 /// Düzenlenen metin belgede bulunamadığında (dosya değişmiş) hata iletisinin öneki.
 const kTextEditMismatch = 'TextEditMismatch';
 
-/// Sayfadaki özgün metin satırlarını yeniden yazar ("gerçek satır düzenleme").
+/// Yeni metindeki bir karakter ne özgün fontta ne de yedek fontta varsa hata önekidir.
+const kTextEditGlyphs = 'TextEditGlyphs';
+
+/// Özgün metin satırı düzenlemelerini hazırlar ("gerçek satır düzenleme").
 ///
-/// Her satırda yalnızca değişen biçim grupları (aynı font / boyut / renk) kaldırılır,
-/// yerine yeni metin AYNI konum, dönüşüm, boyut ve renkle yazılır; satırın sonraki
-/// grupları genişlik farkı kadar kayar. Font: yeni metnin tüm harfleri özgün (gömülü,
-/// çoğunlukla alt kümelenmiş) fontta bu sayfada zaten kullanılmışsa ve geri okuma
-/// doğrulanırsa özgün font; değilse gömülü Unicode font (Noto Sans). Paragraf yeniden
-/// akıtılmaz.
+/// Sayfadaki özgün nesnelere DOKUNMAZ: PDFium var olan bir nesne değişince tüm içerik
+/// akışını yeniden üretir ve renkleri, degradeleri, satır içi resimleri bozar. Burada
+/// yalnızca yeni metin, işaretli nesneler olarak sayfanın sonuna eklenir ve özgün metin
+/// operatörlerinin nasıl değişeceği [PageTextPatch] olarak döndürülür; asıl değişikliği
+/// son işlemdeki `applyTextPatches` akışın içinde, yerinde yapar.
+///
+/// Font: yeni metnin tüm harfleri özgün (gömülü, çoğunlukla alt kümelenmiş) fontta bu
+/// sayfada zaten kullanılmışsa ve geri okuma doğrulanırsa özgün font; değilse gömülü
+/// Unicode font (Noto Sans). Paragraf yeniden akıtılmaz.
 ///
 /// YALNIZCA PDFium worker isolate'inde.
 class TextReplacer {
@@ -31,15 +38,27 @@ class TextReplacer {
 
   PDFium get _p => pdfium;
 
-  /// Düzenlemeleri uygular; içerik değiştiyse `true`. Hedef nesneler bulunamazsa
-  /// [kTextEditMismatch] önekli [StateError] atar (yanlış metni silmektense kaydetmez).
-  bool apply(FPDF_PAGE page, List<ReplaceLineOp> edits, {required double left, required double top}) {
+  /// Düzenlemeleri hazırlar; değişiklik yoksa `null`. Hedef nesneler bulunamazsa
+  /// [kTextEditMismatch], karakter yazılamıyorsa [kTextEditGlyphs] önekli [StateError].
+  PageTextPatch? prepare(
+    FPDF_PAGE page,
+    int pageIndex,
+    List<ReplaceLineOp> edits, {
+    required double left,
+    required double top,
+  }) {
     final objects = readPageTextObjects(page, left: left, top: top);
-    final handles = {for (final o in objects) o.index: _p.FPDFPage_GetObject(page, o.index)};
+    final native = <int, _Native>{};
+    final texts = <NativeTextRef>[];
+    _readNative(page, native, texts);
     final usedChars = <int, Set<int>>{};
     for (final o in objects) {
       usedChars.putIfAbsent(o.fontKey, () => <int>{}).addAll(o.text.runes);
     }
+    final textPage = _p.FPDFText_LoadPage(page);
+    final chars = textPage == ffi.nullptr ? const <int, ObjectText>{} : readObjectTexts(textPage);
+    if (textPage != ffi.nullptr) _p.FPDFText_ClosePage(textPage);
+
     final jobs = <(PdfTextLine, TextLineEdit)>[];
     final claimed = <int>{};
     for (final edit in edits) {
@@ -54,10 +73,41 @@ class TextReplacer {
       final plan = planLineEdit(line, edit.newText);
       if (plan != null) jobs.add((line, plan));
     }
-    for (final (line, plan) in jobs) {
-      _applyEdit(page, line, plan, handles, usedChars);
+    if (jobs.isEmpty) return null;
+    final others = [
+      for (final o in objects)
+        if (!claimed.contains(o.index)) o,
+    ];
+    return PageTextPatch(
+      pageIndex: pageIndex,
+      texts: texts,
+      edits: [for (final (line, plan) in jobs) _prepareLine(page, line, plan, others, native, usedChars, chars)],
+    );
+  }
+
+  int _nextId = 0;
+
+  /// Sayfadaki TÜM üst düzey metin nesneleri (okunabilir metni olmayanlar dahil).
+  void _readNative(FPDF_PAGE page, Map<int, _Native> native, List<NativeTextRef> texts) {
+    final matrix = calloc<FS_MATRIX>();
+    final size = calloc<ffi.Float>();
+    try {
+      final count = _p.FPDFPage_CountObjects(page);
+      for (var i = 0; i < count; i++) {
+        final obj = _p.FPDFPage_GetObject(page, i);
+        if (obj == ffi.nullptr || _p.FPDFPageObj_GetType(obj) != FPDF_PAGEOBJ_TEXT) continue;
+        if (_p.FPDFPageObj_GetMatrix(obj, matrix) == 0 || _p.FPDFTextObj_GetFontSize(obj, size) == 0) {
+          throw StateError('$kTextEditMismatch: metin nesnesi okunamadı');
+        }
+        final m = matrix.ref;
+        final ref = NativeTextRef(m.a, m.b, m.c, m.d, m.e, m.f, size.value);
+        native[i] = _Native(obj, texts.length, ref);
+        texts.add(ref);
+      }
+    } finally {
+      calloc.free(matrix);
+      calloc.free(size);
     }
-    return jobs.isNotEmpty;
   }
 
   /// Kayıttaki nesneyi sayfada bulur: önce aynı dizinde, olmazsa aynı metin ve konumda.
@@ -77,287 +127,320 @@ class TextReplacer {
     return null;
   }
 
-  void _applyEdit(
+  /// Düzenlemenin uygulanabilecek hâlleri, tercih sırasıyla: önce nesnenin yalnızca değişen
+  /// kısmını yazan (kodları karakterlerle birebir eşleşiyorsa geçerli), sonra tümünü yazan.
+  List<TextLinePatch> _prepareLine(
     FPDF_PAGE page,
     PdfTextLine line,
     TextLineEdit plan,
-    Map<int, FPDF_PAGEOBJECT> handles,
+    List<PdfTextObject> others,
+    Map<int, _Native> native,
     Map<int, Set<int>> usedChars,
+    Map<int, ObjectText> chars,
   ) {
-    final firstObj = line.runs[plan.firstRun].first;
-    final lastObj = line.runs[plan.lastRun].last;
-    final removed = line.objects.sublist(firstObj, lastObj + 1);
-    final following = line.objects.sublist(lastObj + 1);
-    final style = line.objects[firstObj];
-    final styleHandle = handles[style.index]!;
+    final style = line.objects[plan.first];
+    final em = style.fontSize;
     final dir = style.direction;
     double along(Offset p) => (p - style.origin).dx * dir.dx + (p - style.origin).dy * dir.dy;
-    double endOf(Rect b) => [for (final c in [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]) along(c)].reduce(math.max);
-    final oldEnd = removed.map((o) => endOf(o.bounds)).reduce(math.max);
-
-    var newEnd = 0.0; // metin silindiyse sonraki gruplar bu grubun başına kayar
-    if (plan.replacement.trim().isNotEmpty) {
-      newEnd = _writeReplacement(page, styleHandle, style, plan.replacement, usedChars[style.fontKey] ?? const {});
+    double across(Offset p) => (p - style.origin).dx * style.up.dx + (p - style.origin).dy * style.up.dy;
+    double endOf(PdfTextObject o) {
+      final b = o.bounds;
+      return [for (final c in [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]) along(c)].reduce(math.max);
     }
-    final delta = newEnd - oldEnd;
-    if (delta.abs() > 0.01) {
-      // Sayfa uzayı (y aşağı) → PDF uzayı (y yukarı)
-      final dx = delta * dir.dx;
-      final dy = -delta * dir.dy;
-      for (final o in following) {
-        _p.FPDFPageObj_Transform(handles[o.index]!, 1, 0, 0, 1, dx, dy);
+
+    final removed = line.objects.sublist(plan.first, plan.last + 1);
+    final after = line.objects.sublist(plan.last + 1);
+    final removedEnd = removed.map(endOf).reduce(math.max);
+    final lineEnd = line.objects.map(endOf).reduce(math.max);
+
+    // Satıra ait olmayan ama onunla birlikte hareket etmesi gerekenler: üst / alt simgeler ve
+    // PDFium'un metnini boş verdiği nesneler (üst üste iki kez basılmış "kalın" yazı, tek bir
+    // /ActualText'in devamı, yalnızca boşluk içeren nesneler).
+    final extraRemoved = <PdfTextObject>[];
+    final following = [...after];
+    for (final o in others) {
+      final dot = o.direction.dx * dir.dx + o.direction.dy * dir.dy;
+      final empty = o.text.trim().isEmpty;
+      if (dot < 0.999 || across(o.origin).abs() > (empty ? 0.3 : 0.6) * em) continue;
+      if (!empty && (!o.isVisible || o.fontSize > 1.05 * em)) continue;
+      final start = along(o.origin);
+      if (start > lineEnd + 0.3 * em) continue;
+      final end = endOf(o);
+      if (empty && (start + end) / 2 > -0.2 * em && (start + end) / 2 < removedEnd) {
+        extraRemoved.add(o);
+      } else if (start > removedEnd - 0.15 * em) {
+        following.add(o);
       }
     }
-    for (final o in removed) {
-      final handle = handles[o.index]!;
-      if (_p.FPDFPage_RemoveObject(page, handle) != 0) _p.FPDFPageObj_Destroy(handle);
+    following.sort((a, b) => along(a.origin).compareTo(along(b.origin)));
+
+    final source = native[style.index]!;
+    final font = _p.FPDFTextObj_GetFont(source.handle);
+    final used = usedChars[style.fontKey] ?? const <int>{};
+    final removedTexts = [
+      for (final o in [...removed, ...extraRemoved])
+        RemovedText(
+          native[o.index]!.ordinal,
+          widths: _widthsOf(native[o.index]!, chars),
+          inkEnd: o.text.trim().isEmpty ? double.negativeInfinity : endOf(o),
+        ),
+    ];
+    final followingTexts = [for (final o in following) FollowingText(native[o.index]!.ordinal, along(o.origin), endOf(o))];
+    TextLinePatch build(int id, _Created created, {KeptText head = KeptText.none, KeptText tail = KeptText.none}) =>
+        TextLinePatch(
+          id: id,
+          removed: removedTexts,
+          head: head,
+          tail: tail,
+          pieces: created.pieces,
+          trailingGap: created.trailingGap,
+          following: followingTexts,
+          gapEnd: plan.closesGap && after.isNotEmpty ? along(after.first.origin) : null,
+          fallbackFont: created.fallback,
+          bold: created.fallback && style.bold,
+          shear: created.fallback && style.italic ? 0.2126 : 0,
+        );
+
+    final result = <TextLinePatch>[];
+    final text = chars[source.handle.address];
+    if (plan.first == plan.last && text != null) {
+      final id = _nextId++;
+      final partial = _writePartial(page, id, source, font, style, text, plan.replacement, used);
+      if (partial != null) result.add(build(id, partial.$1, head: partial.$2, tail: partial.$3));
     }
+    final id = _nextId++;
+    final whole = _write(page, id, source, font, style, plan.replacement, used);
+    if (whole != null) result.add(build(id, whole));
+    // Yedek fontta da olmayan karakterler kutu olarak çizilip metinden kaybolurdu.
+    if (result.isEmpty) throw StateError('$kTextEditGlyphs: "${plan.replacement}"');
+    return result;
   }
 
-  /// Yeni metni özgün nesnenin yerine (aynı z-sırasında) yazar; satır boyunca bitişini
-  /// (özgün başlangıca göre, punto) döndürür.
-  double _writeReplacement(FPDF_PAGE page, FPDF_PAGEOBJECT source, PdfTextObject style, String text, Set<int> used) {
-    final size = calloc<ffi.Float>();
-    final matrix = calloc<FS_MATRIX>();
-    try {
-      _p.FPDFTextObj_GetFontSize(source, size);
-      _p.FPDFPageObj_GetMatrix(source, matrix);
-      final original = _p.FPDFTextObj_GetFont(source);
-      if (original != ffi.nullptr) {
-        final embedded = _p.FPDFFont_GetIsEmbedded(original) == 1;
-        // Alt kümelenmiş gömülü fontta yalnızca bu sayfada zaten çizilmiş harflerin glifi kesin vardır.
-        final known = !embedded || text.runes.every((r) => _isSpace(r) || used.contains(r));
-        if (known) {
-          final created = _layout(page, original, source, style, size.value, matrix.ref, text, synthetic: false);
-          if (created != null) {
-            if (_readsBack(page, created.objects, text)) return created.end;
-            for (final obj in created.objects) {
-              if (_p.FPDFPage_RemoveObject(page, obj) != 0) _p.FPDFPageObj_Destroy(obj);
-            }
-          }
-        }
-      }
-      final fallback = _fallbackFont();
-      if (fallback == null || fallback == ffi.nullptr) throw StateError('Yedek font yüklenemedi');
-      final created = _layout(page, fallback, source, style, size.value, matrix.ref, text, synthetic: true);
-      if (created == null) throw StateError('Metin nesnesi oluşturulamadı');
-      return created.end;
-    } finally {
-      calloc.free(size);
-      calloc.free(matrix);
-    }
-  }
-
-  /// Metni [font] ile, kaynağın dönüşümüyle yazar. Fontun boşluk karakteri güvenilmezse
-  /// (alt küme fontlarda çoğu zaman genişliği 0) kelimeler ayrı nesneler olarak dizilir.
-  ({List<FPDF_PAGEOBJECT> objects, double end})? _layout(
+  /// Nesnenin ortak başını ve sonunu koruyup yalnızca arasını yazar. Yedek font gerekiyorsa
+  /// bölge kelime sınırlarına genişler (tek kelimede iki yazı tipi karışmasın).
+  (_Created, KeptText, KeptText)? _writePartial(
     FPDF_PAGE page,
+    int id,
+    _Native source,
     FPDF_FONT font,
-    FPDF_PAGEOBJECT source,
     PdfTextObject style,
-    double rawSize,
-    FS_MATRIX m,
-    String text, {
-    required bool synthetic,
-  }) {
-    final width = calloc<ffi.Float>();
-    final quad = calloc<FS_QUADPOINTSF>();
-    final created = <FPDF_PAGEOBJECT>[];
-    try {
-      final spaceOk = _p.FPDFFont_GetGlyphWidth(font, 0x20, rawSize, width) != 0 && width.value > 0.1 * rawSize;
-      final pieces = spaceOk ? [text] : text.split(' ');
-      // PDF uzayında satır yönü (birim) ve özgün başlangıç
-      final axis = math.sqrt(m.a * m.a + m.b * m.b);
-      final ux = m.a / axis;
-      final uy = m.b / axis;
-      final spaceAdvance = 0.28 * style.fontSize;
-      // Yedek font yalnızca normal kalınlıkta: özgün kalın / italikse yapay olarak verilir
-      // (kalın: aynı renkte ince kontur; italik: 12° eğme).
-      final fakeBold = synthetic && style.bold && style.renderMode == 0;
-      final shear = synthetic && style.italic ? 0.2126 : 0.0;
-      var insertAt = _indexOf(page, source);
-      var cursor = 0.0;
-      var end = 0.0;
-      for (final piece in pieces) {
-        if (piece.isEmpty) {
-          cursor += spaceAdvance;
-          continue;
-        }
-        final obj = _p.FPDFPageObj_CreateTextObj(_doc, font, rawSize);
-        if (obj == ffi.nullptr) return null;
-        final wide = toWide(piece);
-        final ok = _p.FPDFText_SetText(obj, wide) != 0;
-        calloc.free(wide);
-        if (!ok) {
-          _p.FPDFPageObj_Destroy(obj);
-          return null;
-        }
-        final placed = calloc<FS_MATRIX>();
-        placed.ref
-          ..a = m.a
-          ..b = m.b
-          ..c = m.c + m.a * shear
-          ..d = m.d + m.b * shear
-          ..e = m.e + ux * cursor
-          ..f = m.f + uy * cursor;
-        _p.FPDFPageObj_SetMatrix(obj, placed);
-        calloc.free(placed);
-        _copyStyle(source, obj);
-        if (fakeBold) _embolden(obj, style);
-        final inserted = insertAt >= 0
-            ? _p.FPDFPage_InsertObjectAtIndex(page, obj, insertAt) != 0
-            : _p.FPDFPage_InsertObject(page, obj) != 0;
-        if (!inserted) {
-          _p.FPDFPageObj_Destroy(obj);
-          return null;
-        }
-        if (insertAt >= 0) insertAt++;
-        created.add(obj);
-        // Ölçüm: döndürülmüş sınırların satır yönündeki en uzak noktası
-        var pieceEnd = cursor;
-        if (_p.FPDFPageObj_GetRotatedBounds(obj, quad) != 0) {
-          final q = quad.ref;
-          for (final (x, y) in [(q.x1, q.y1), (q.x2, q.y2), (q.x3, q.y3), (q.x4, q.y4)]) {
-            pieceEnd = math.max(pieceEnd, (x - m.e) * ux + (y - m.f) * uy);
-          }
-        }
-        end = math.max(end, pieceEnd);
-        cursor = pieceEnd + spaceAdvance;
+    ObjectText old,
+    String replacement,
+    Set<int> used,
+  ) {
+    final before = old.runes;
+    final now = replacement.runes.toList();
+    var head = 0;
+    while (head < before.length && head < now.length && before[head] == now[head]) {
+      head++;
+    }
+    var tail = 0;
+    final maxTail = math.min(before.length, now.length) - head;
+    while (tail < maxTail && before[before.length - 1 - tail] == now[now.length - 1 - tail]) {
+      tail++;
+    }
+    KeptText kept(int from, int to, {required bool isHead}) {
+      if (from >= to) return KeptText.none;
+      var codes = 0;
+      for (var i = from; i < to; i++) {
+        if (!old.gaps.contains(i)) codes++;
       }
-      return (objects: created, end: end);
+      return KeptText(codes, old.gaps.contains(isHead ? to - 1 : from));
+    }
+
+    String middle() => String.fromCharCodes(now.sublist(head, now.length - tail));
+    var created = _write(page, id, source, font, style, middle(), used, allowFallback: false);
+    if (created == null) {
+      while (head > 0 && before[head - 1] != 0x20) {
+        head--;
+      }
+      while (tail > 0 && before[before.length - tail] != 0x20) {
+        tail--;
+      }
+      created = _write(page, id, source, font, style, middle(), used);
+    }
+    if (created == null) return null;
+    return (created, kept(0, head, isHead: true), kept(before.length - tail, before.length, isHead: false));
+  }
+
+  /// Nesnenin kodu olan karakterlerinin genişlikleri (kullanıcı uzayı); okunamazsa boş liste.
+  List<double> _widthsOf(_Native source, Map<int, ObjectText> chars) {
+    final text = chars[source.handle.address];
+    final font = _p.FPDFTextObj_GetFont(source.handle);
+    if (font == ffi.nullptr || text == null) return const [];
+    final widths = [
+      for (final (i, rune) in text.runes.indexed)
+        if (!text.gaps.contains(i)) _glyphWidth(font, rune, source.ref),
+    ];
+    return widths.contains(null) ? const [] : widths.cast<double>();
+  }
+
+  double? _glyphWidth(FPDF_FONT font, int rune, NativeTextRef ref) {
+    final width = calloc<ffi.Float>();
+    try {
+      if (_p.FPDFFont_GetGlyphWidth(font, rune, ref.size, width) == 0) return null;
+      return width.value * math.sqrt(ref.a * ref.a + ref.b * ref.b);
     } finally {
       calloc.free(width);
-      calloc.free(quad);
     }
   }
 
-  /// Yapay kalın: dolgu + aynı renkte kontur (kalınlık yazı boyutunun %3'ü).
-  void _embolden(FPDF_PAGEOBJECT obj, PdfTextObject style) {
-    final c = style.color;
-    _p.FPDFPageObj_SetStrokeColor(obj, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, (c >> 24) & 0xFF);
-    _p.FPDFPageObj_SetStrokeWidth(obj, 0.03 * style.fontSize);
-    _p.FPDFTextObj_SetTextRenderMode(obj, FPDF_TEXT_RENDERMODE.FPDF_TEXTRENDERMODE_FILL_STROKE);
+  /// Yeni metni işaretli nesneler olarak sayfanın sonuna ekler: önce özgün fontla (boşluk
+  /// glifi yoksa kelime kelime), olmazsa yedek fontla. Yazılamıyorsa `null`.
+  _Created? _write(
+    FPDF_PAGE page,
+    int id,
+    _Native source,
+    FPDF_FONT original,
+    PdfTextObject style,
+    String text,
+    Set<int> used, {
+    bool allowFallback = true,
+  }) {
+    if (text.isEmpty) return const _Created([], 0, fallback: false);
+    final spaceGap = 0.28 * style.fontSize;
+    if (original != ffi.nullptr) {
+      final embedded = _p.FPDFFont_GetIsEmbedded(original) == 1;
+      // Alt kümelenmiş gömülü fontta yalnızca bu sayfada zaten çizilmiş harflerin glifi kesin vardır.
+      final known = !embedded || text.runes.every((r) => _isSpace(r) || used.contains(r));
+      if (known) {
+        for (final words in const [false, true]) {
+          final created = _layout(page, id, original, source, text, spaceGap, words: words, fallback: false);
+          if (created != null) return created;
+        }
+      }
+    }
+    if (!allowFallback) return null;
+    final fallback = _fallbackFont();
+    if (fallback == null || fallback == ffi.nullptr) throw StateError('Yedek font yüklenemedi');
+    return _layout(page, id, fallback, source, text, spaceGap, words: false, fallback: true);
   }
 
-  int _indexOf(FPDF_PAGE page, FPDF_PAGEOBJECT obj) {
-    final count = _p.FPDFPage_CountObjects(page);
-    for (var i = 0; i < count; i++) {
-      if (_p.FPDFPage_GetObject(page, i) == obj) return i;
+  /// Metni [font] ile yazar; aynı Unicode metin olarak geri okunmuyorsa geri alıp `null` döner.
+  _Created? _layout(
+    FPDF_PAGE page,
+    int id,
+    FPDF_FONT font,
+    _Native source,
+    String text,
+    double spaceGap, {
+    required bool words,
+    required bool fallback,
+  }) {
+    final m = source.ref;
+    final up = math.sqrt(m.c * m.c + m.d * m.d);
+    final pieces = <TextPiece>[];
+    final objects = <FPDF_PAGEOBJECT>[];
+    var gap = 0.0;
+    var ok = true;
+    for (final (i, word) in (words ? text.split(' ') : [text]).indexed) {
+      if (words && i > 0) gap += spaceGap;
+      if (word.isEmpty) continue;
+      final runes = word.runes.toList();
+      final widths = [for (final rune in runes) _glyphWidth(font, rune, m)];
+      final obj = _p.FPDFPageObj_CreateTextObj(_doc, font, m.size);
+      if (obj == ffi.nullptr || widths.contains(null)) {
+        if (obj != ffi.nullptr) _p.FPDFPageObj_Destroy(obj);
+        ok = false;
+        break;
+      }
+      final wide = toWide(word);
+      final set = _p.FPDFText_SetText(obj, wide) != 0;
+      calloc.free(wide);
+      // Yalnızca kodları alınacak geçici nesne: özgün metinle "yinelenen" sayılmasın diye
+      // sayfanın uzağına, her düzenleme ayrı bir satıra konur.
+      final far = 20000.0 + id * 500 + i * 20;
+      final placed = calloc<FS_MATRIX>();
+      placed.ref
+        ..a = m.a
+        ..b = m.b
+        ..c = m.c
+        ..d = m.d
+        ..e = m.e + (up > 0 ? m.c / up * far : 0)
+        ..f = m.f + (up > 0 ? m.d / up * far : far);
+      _p.FPDFPageObj_SetMatrix(obj, placed);
+      calloc.free(placed);
+      _mark(obj, id, pieces.length);
+      if (!set || _p.FPDFPage_InsertObject(page, obj) == 0) {
+        _p.FPDFPageObj_Destroy(obj);
+        ok = false;
+        break;
+      }
+      objects.add(obj);
+      pieces.add(
+        TextPiece(
+          part: pieces.length,
+          widths: widths.cast<double>(),
+          spaces: [for (final (k, r) in runes.indexed) if (r == 0x20) k],
+          gapBefore: gap,
+        ),
+      );
+      gap = 0;
     }
-    return -1;
+    if (ok && _readsBack(page, objects, text, strict: !words)) return _Created(pieces, gap, fallback: fallback);
+    for (final obj in objects) {
+      if (_p.FPDFPage_RemoveObject(page, obj) != 0) _p.FPDFPageObj_Destroy(obj);
+    }
+    return null;
+  }
+
+  void _mark(FPDF_PAGEOBJECT obj, int id, int part) {
+    final name = kTextEditMark.toNativeUtf8();
+    final mark = _p.FPDFPageObj_AddMark(obj, name.cast());
+    calloc.free(name);
+    if (mark == ffi.nullptr) return;
+    for (final (key, value) in [('Id', id), ('Part', part)]) {
+      final keyBytes = key.toNativeUtf8();
+      _p.FPDFPageObjMark_SetIntParam(_doc, obj, mark, keyBytes.cast(), value);
+      calloc.free(keyBytes);
+    }
   }
 
   /// Yazılan metin aynı Unicode metin olarak geri okunuyor mu? (Font kodlaması harfi
-  /// karşılayamıyorsa çöp çıkar; o zaman yedek fonta geçilir.)
-  bool _readsBack(FPDF_PAGE page, List<FPDF_PAGEOBJECT> objects, String text) {
+  /// karşılayamıyorsa çöp çıkar.) [strict]: boşluklar da gerçekten okunmalı (alt küme
+  /// fontlarda boşluk glifi olmayabilir; yerine kutu çizilirdi).
+  bool _readsBack(FPDF_PAGE page, List<FPDF_PAGEOBJECT> objects, String text, {required bool strict}) {
     final textPage = _p.FPDFText_LoadPage(page);
     if (textPage == ffi.nullptr) return false;
     try {
-      final got = objects.map((o) => readWide((b, l) => _p.FPDFTextObj_GetText(o, textPage, b, l))).join();
-      return _stripSpaces(got) == _stripSpaces(text);
+      final texts = readObjectTexts(textPage);
+      final got = String.fromCharCodes([
+        for (final o in objects)
+          if (texts[o.address] case final text?)
+            for (final (i, rune) in text.runes.indexed)
+              if (!text.gaps.contains(i)) rune,
+      ]);
+      String normal(String s) => s.replaceAll(RegExp(r'[\s\u00A0]'), strict ? ' ' : '');
+      return normal(got) == normal(text);
     } finally {
       _p.FPDFText_ClosePage(textPage);
     }
   }
 
-  static String _stripSpaces(String s) => s.replaceAll(RegExp(r'\s+'), '');
-
   static bool _isSpace(int rune) => rune == 0x20 || rune == 0xA0 || rune == 0x09;
+}
 
-  /// Dolgu / kontur rengi, kontur kalınlığı, çizim modu ve işaretli içerik (etiketli PDF:
-  /// MCID) özgün nesneden kopyalanır.
-  void _copyStyle(FPDF_PAGEOBJECT from, FPDF_PAGEOBJECT to) {
-    final c = calloc<ffi.UnsignedInt>(4);
-    final w = calloc<ffi.Float>();
-    try {
-      if (_p.FPDFPageObj_GetFillColor(from, c, c + 1, c + 2, c + 3) != 0) {
-        _p.FPDFPageObj_SetFillColor(to, c[0], c[1], c[2], c[3]);
-      }
-      final mode = _p.FPDFTextObj_GetTextRenderMode(from).value;
-      final stroked = mode == 1 || mode == 2 || mode == 5 || mode == 6;
-      if (stroked) {
-        if (_p.FPDFPageObj_GetStrokeColor(from, c, c + 1, c + 2, c + 3) != 0) {
-          _p.FPDFPageObj_SetStrokeColor(to, c[0], c[1], c[2], c[3]);
-        }
-        if (_p.FPDFPageObj_GetStrokeWidth(from, w) != 0) _p.FPDFPageObj_SetStrokeWidth(to, w.value);
-      }
-      // Kırpma modları (4-7) yeni nesneye taşınmaz: yalnızca görünür kısım.
-      final visible = mode >= 4 && mode <= 6 ? mode - 4 : (mode <= 2 ? mode : 0);
-      if (visible != 0) _p.FPDFTextObj_SetTextRenderMode(to, FPDF_TEXT_RENDERMODE.fromValue(visible));
-    } finally {
-      calloc.free(c);
-      calloc.free(w);
-    }
-    _copyMarks(from, to);
-  }
+/// Sayfadaki metin nesnesi: tutamaç, metin nesneleri arasındaki sırası, dönüşümü.
+class _Native {
+  _Native(this.handle, this.ordinal, this.ref);
 
-  void _copyMarks(FPDF_PAGEOBJECT from, FPDF_PAGEOBJECT to) {
-    final count = _p.FPDFPageObj_CountMarks(from);
-    final out = calloc<ffi.UnsignedLong>();
-    final intValue = calloc<ffi.Int>();
-    try {
-      for (var i = 0; i < count; i++) {
-        final mark = _p.FPDFPageObj_GetMark(from, i);
-        if (mark == ffi.nullptr) continue;
-        final name = _readMarkString((b, l) => _p.FPDFPageObjMark_GetName(mark, b, l, out), out);
-        if (name.isEmpty) continue;
-        final nameBytes = name.toNativeUtf8();
-        final copy = _p.FPDFPageObj_AddMark(to, nameBytes.cast());
-        calloc.free(nameBytes);
-        if (copy == ffi.nullptr) continue;
-        final params = _p.FPDFPageObjMark_CountParams(mark);
-        for (var k = 0; k < params; k++) {
-          final key = _readMarkString((b, l) => _p.FPDFPageObjMark_GetParamKey(mark, k, b, l, out), out);
-          if (key.isEmpty) continue;
-          final keyBytes = key.toNativeUtf8();
-          try {
-            final type = _p.FPDFPageObjMark_GetParamValueType(mark, keyBytes.cast());
-            if (type == FPDF_OBJECT_NUMBER) {
-              if (_p.FPDFPageObjMark_GetParamIntValue(mark, keyBytes.cast(), intValue) != 0) {
-                _p.FPDFPageObjMark_SetIntParam(_doc, to, copy, keyBytes.cast(), intValue.value);
-              }
-            } else if (type == FPDF_OBJECT_STRING || type == FPDF_OBJECT_NAME) {
-              final value = _readMarkString(
-                (b, l) => _p.FPDFPageObjMark_GetParamStringValue(mark, keyBytes.cast(), b, l, out),
-                out,
-              );
-              // Yalnızca ASCII (bayt dizesi olarak güvenle yazılabilen) değerler.
-              if (value.codeUnits.every((u) => u < 0x80)) {
-                final valueBytes = value.toNativeUtf8();
-                _p.FPDFPageObjMark_SetStringParam(_doc, to, copy, keyBytes.cast(), valueBytes.cast());
-                calloc.free(valueBytes);
-              }
-            }
-          } finally {
-            calloc.free(keyBytes);
-          }
-        }
-      }
-    } finally {
-      calloc.free(out);
-      calloc.free(intValue);
-    }
-  }
+  final FPDF_PAGEOBJECT handle;
+  final int ordinal;
+  final NativeTextRef ref;
+}
 
-  /// "Tampon + gereken uzunluk" biçimli işaret dizesi (UTF-16LE) okuyucu.
-  static String _readMarkString(
-    int Function(ffi.Pointer<FPDF_WCHAR> buffer, int length) read,
-    ffi.Pointer<ffi.UnsignedLong> out,
-  ) {
-    out.value = 0;
-    if (read(ffi.nullptr, 0) == 0 || out.value <= 2) return '';
-    final needed = out.value;
-    final buffer = calloc<ffi.Uint8>(needed);
-    try {
-      if (read(buffer.cast(), needed) == 0) return '';
-      final units = buffer.cast<ffi.Uint16>().asTypedList(needed ~/ 2);
-      final end = units.indexOf(0);
-      return String.fromCharCodes(end < 0 ? units : units.sublist(0, end));
-    } finally {
-      calloc.free(buffer);
-    }
-  }
+class _Created {
+  const _Created(this.pieces, this.trailingGap, {required this.fallback});
+
+  final List<TextPiece> pieces;
+
+  /// Glifi yazılmayan sondaki boşlukların genişliği (kullanıcı uzayı).
+  final double trailingGap;
+  final bool fallback;
 }
 
 /// Hata iletisi metin düzenlemesi uyuşmazlığı mı?
 bool isTextEditMismatch(String error) => error.contains(kTextEditMismatch);
+
+/// Hata iletisi yazılamayan karakter mi?
+bool isTextEditGlyphs(String error) => error.contains(kTextEditGlyphs);

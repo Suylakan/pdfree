@@ -130,7 +130,16 @@ class PdfGarbageCollector {
 
   // ------------------------------------------------------------------ Sayfalar
 
-  void _collectPages(PdfDict catalog) {
+  void _collectPages(PdfDict catalog) => livePages.addAll(_pagesOf(doc, catalog));
+
+  /// Sayfa ağacındaki sayfaların nesne numaraları, belge sırasıyla.
+  static List<int> pageNumbers(PdfInputDocument doc) {
+    final catalog = doc.resolveDict(doc.trailer['Root']);
+    return catalog == null ? const [] : _pagesOf(doc, catalog);
+  }
+
+  static List<int> _pagesOf(PdfInputDocument doc, PdfDict catalog) {
+    final pages = <int>[];
     final visited = <int>{};
     void walk(Object? node, int depth) {
       if (node is! PdfRef || depth > 64 || !visited.add(node.num)) return;
@@ -145,11 +154,12 @@ class PdfGarbageCollector {
           }
         }
       } else if (type == 'Page' || type == null) {
-        livePages.add(node.num);
+        pages.add(node.num);
       }
     }
 
     walk(catalog['Pages'], 0);
+    return pages;
   }
 
   void _collectAnnots() {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'export/export_plan.dart';
 import 'models/form_field.dart';
 import 'models/source_document.dart';
+import 'postprocess/pdf_text_patch.dart';
 import 'text_lines.dart';
 
 /// Şifre sorusu: kaçıncı deneme olduğu bilgisiyle birlikte.
@@ -59,7 +60,6 @@ abstract interface class PdfEngine {
   Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress});
 }
 
-/// Kaynak dosya, açıldıktan sonra başka bir uygulama tarafından değiştirildi.
 /// Düzenlenen özgün metin, kaydederken belgede bulunamadı (dosya dışarıda değişmiş).
 class TextEditMismatchException implements Exception {
   const TextEditMismatchException();
@@ -68,6 +68,26 @@ class TextEditMismatchException implements Exception {
   String toString() => 'TextEditMismatchException';
 }
 
+/// Sayfanın içeriği, metni güvenle değiştirilemeyecek biçimde kurulmuş. Kaydetme durur:
+/// yanlış metni silmektense kullanıcı o sayfadaki metin düzenlemesini geri alır.
+class TextEditUnsupportedException implements Exception {
+  const TextEditUnsupportedException(this.pageIndex);
+
+  final int pageIndex;
+
+  @override
+  String toString() => 'TextEditUnsupportedException(sayfa ${pageIndex + 1})';
+}
+
+/// Yeni metindeki bir karakter gömülü fontta yok.
+class TextEditGlyphException implements Exception {
+  const TextEditGlyphException();
+
+  @override
+  String toString() => 'TextEditGlyphException';
+}
+
+/// Kaynak dosya, açıldıktan sonra başka bir uygulama tarafından değiştirildi.
 class SourceChangedException implements Exception {
   const SourceChangedException(this.path);
 
@@ -85,17 +105,20 @@ typedef PdfPostProcessor =
       String output, {
       String? password,
       CompressionLevel compression,
+      List<PageTextPatch> textPatches,
       void Function(double progress)? onProgress,
     });
 
-/// Hiçbir şey yapmayan son işlem (yalnızca kopyalar). Şifre istenirse hata verir.
+/// Hiçbir şey yapmayan son işlem (yalnızca kopyalar). Şifre ya da metin düzenlemesi istenirse hata verir.
 Future<void> copyPostProcessor(
   String input,
   String output, {
   String? password,
   CompressionLevel compression = CompressionLevel.none,
+  List<PageTextPatch> textPatches = const [],
   void Function(double progress)? onProgress,
 }) async {
   if (password != null && password.isNotEmpty) throw UnsupportedError('Şifreleme desteklenmiyor');
+  if (textPatches.isNotEmpty) throw UnsupportedError('Metin düzenleme desteklenmiyor');
   await File(input).copy(output);
 }

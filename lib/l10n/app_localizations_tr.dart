@@ -751,6 +751,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get editTextHint => 'Enter: uygula · Esc: vazgeç';
 
   @override
+  String saveTextEditUnsupported(int page) {
+    return '$page. sayfadaki metin, bu PDF\'in yapısı nedeniyle güvenle değiştirilemiyor. Sayfa bozulmasın diye kaydedilmedi; o sayfadaki metin düzenlemesini geri alıp tekrar kaydedin.';
+  }
+
+  @override
+  String get saveTextEditGlyph =>
+      'Düzenlenen metindeki bazı karakterler (ör. simge, emoji) gömülü yazı tipinde yok. Bu karakterleri çıkarıp tekrar kaydedin.';
+
+  @override
   String get saveTextEditMismatch =>
       'Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.';
 

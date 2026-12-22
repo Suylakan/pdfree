@@ -1439,6 +1439,18 @@ abstract class AppLocalizations {
   /// **'Enter: uygula · Esc: vazgeç'**
   String get editTextHint;
 
+  /// No description provided for @saveTextEditUnsupported.
+  ///
+  /// In tr, this message translates to:
+  /// **'{page}. sayfadaki metin, bu PDF\'in yapısı nedeniyle güvenle değiştirilemiyor. Sayfa bozulmasın diye kaydedilmedi; o sayfadaki metin düzenlemesini geri alıp tekrar kaydedin.'**
+  String saveTextEditUnsupported(int page);
+
+  /// No description provided for @saveTextEditGlyph.
+  ///
+  /// In tr, this message translates to:
+  /// **'Düzenlenen metindeki bazı karakterler (ör. simge, emoji) gömülü yazı tipinde yok. Bu karakterleri çıkarıp tekrar kaydedin.'**
+  String get saveTextEditGlyph;
+
   /// No description provided for @saveTextEditMismatch.
   ///
   /// In tr, this message translates to:

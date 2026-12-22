@@ -385,6 +385,9 @@
   "editTextNoLine": "Burada düzenlenebilir bir satır yok",
   "editTextDialogTitle": "Satırı düzenle",
   "editTextHint": "Enter: uygula · Esc: vazgeç",
+  "saveTextEditUnsupported": "{page}. sayfadaki metin, bu PDF'in yapısı nedeniyle güvenle değiştirilemiyor. Sayfa bozulmasın diye kaydedilmedi; o sayfadaki metin düzenlemesini geri alıp tekrar kaydedin.",
+  "@saveTextEditUnsupported": { "placeholders": { "page": { "type": "int" } } },
+  "saveTextEditGlyph": "Düzenlenen metindeki bazı karakterler (ör. simge, emoji) gömülü yazı tipinde yok. Bu karakterleri çıkarıp tekrar kaydedin.",
   "saveTextEditMismatch": "Düzenlenen metin dosyada bulunamadı (dosya dışarıda değişmiş olabilir). Belgeyi yeniden açıp tekrar deneyin.",
   "editTextRestore": "Özgün metne dön"
 }

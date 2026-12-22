@@ -10,6 +10,42 @@ import 'package:pdfrx/pdfrx.dart' show BackgroundWorkerTask;
 import '../text_lines.dart';
 import 'native_util.dart';
 
+/// Bir metin nesnesinin karakterleri. [gaps]: PDFium'un, nesnenin İÇİNDEKİ geniş aralıklar
+/// (TJ kerning'i) için eklediği boşlukların dizinleri; bunların kodu yoktur.
+typedef ObjectText = ({List<int> runes, Set<int> gaps});
+
+/// Metin nesnesi (adres) → karakterleri.
+///
+/// PDFium çıkarılan metne kendi boşluklarını ve satır sonlarını ekler. Nesneler arasındakiler
+/// (yerleşime ve sayfanın dönüşüne göre değişir) alınmaz; nesnenin içindekiler kelime
+/// ayırıcıdır, tutulur. Satır sonundaki kısa çizginin yerine konan özel kod geri çevrilir.
+Map<int, ObjectText> readObjectTexts(FPDF_TEXTPAGE textPage) {
+  final p = pdfium;
+  final result = <int, ObjectText>{};
+  final count = p.FPDFText_CountChars(textPage);
+  var previous = 0;
+  var pendingGap = false;
+  for (var i = 0; i < count; i++) {
+    if (p.FPDFText_IsGenerated(textPage, i) == 1) {
+      pendingGap = true;
+      continue;
+    }
+    final obj = p.FPDFText_GetTextObject(textPage, i);
+    if (obj == ffi.nullptr) continue;
+    final code = p.FPDFText_IsHyphen(textPage, i) == 1 ? 0x2D : p.FPDFText_GetUnicode(textPage, i);
+    if (code <= 0 || code > 0x10FFFF) continue;
+    final entry = result[obj.address] ??= (runes: <int>[], gaps: <int>{});
+    if (pendingGap && previous == obj.address) {
+      entry.gaps.add(entry.runes.length);
+      entry.runes.add(0x20);
+    }
+    entry.runes.add(code);
+    previous = obj.address;
+    pendingGap = false;
+  }
+  return result;
+}
+
 /// Sayfanın üst düzey metin nesnelerini okur (form XObject içindekiler hariç).
 ///
 /// YALNIZCA PDFium worker isolate'inde. [left] / [top]: sayfa sınır kutusu (PDF uzayı →
@@ -23,6 +59,7 @@ List<PdfTextObject> readPageTextObjects(FPDF_PAGE page, {required double left, r
   final box = calloc<ffi.Float>(4);
   final rgba = calloc<ffi.UnsignedInt>(4);
   final angle = calloc<ffi.Int>();
+  final texts = textPage == ffi.nullptr ? const <int, ObjectText>{} : readObjectTexts(textPage);
   final fonts = <int, ({String name, bool bold, bool italic})>{};
   try {
     final count = p.FPDFPage_CountObjects(page);
@@ -36,9 +73,7 @@ List<PdfTextObject> readPageTextObjects(FPDF_PAGE page, {required double left, r
       final axis = math.sqrt(m.a * m.a + m.b * m.b);
       final upScale = math.sqrt(m.c * m.c + m.d * m.d);
       if (axis < 1e-6 || upScale < 1e-6) continue;
-      final text = textPage == ffi.nullptr
-          ? ''
-          : readWide((b, l) => p.FPDFTextObj_GetText(obj, textPage, b, l));
+      final text = String.fromCharCodes(texts[obj.address]?.runes ?? const []);
       final font = p.FPDFTextObj_GetFont(obj);
       final info = fonts[font.address] ??= _fontInfo(font, angle);
       p.FPDFPageObj_GetFillColor(obj, rgba, rgba + 1, rgba + 2, rgba + 3);

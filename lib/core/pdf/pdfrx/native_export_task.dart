@@ -7,6 +7,7 @@ import 'package:pdfrx/pdfrx.dart' show BackgroundWorkerTask;
 
 import '../export/export_plan.dart';
 import '../models/form_field.dart';
+import '../postprocess/pdf_text_patch.dart';
 import 'native_util.dart';
 import 'overlay_writer.dart';
 
@@ -52,20 +53,28 @@ class NativeExportJob {
   final String outPath;
 }
 
-/// `computeCooperativeTask` fabrikası (üst düzey fonksiyon olmalı).
-BackgroundWorkerTask<String?> createNativeExportTask(NativeExportJob job, int? _) => NativeExportTask(job);
+/// Dışa aktarmanın sonucu: hata ([error]) ya da son işlemde uygulanacak metin düzenlemeleri.
+class NativeExportResult {
+  const NativeExportResult(this.error, this.textPatches);
 
-/// Belgeyi ham PDFium ile kurar ve kaydeder. Sonuç: `null` = başarılı, değilse hata açıklaması.
+  final String? error;
+  final List<PageTextPatch> textPatches;
+}
+
+/// `computeCooperativeTask` fabrikası (üst düzey fonksiyon olmalı).
+BackgroundWorkerTask<NativeExportResult> createNativeExportTask(NativeExportJob job, int? _) => NativeExportTask(job);
+
+/// Belgeyi ham PDFium ile kurar ve kaydeder.
 ///
 /// Adımlar (her `run` bir adım; arada PDFium worker'ı başka işlere — ör. ekrandaki
 /// sayfa çizimine — sıra verir, arayüz donmaz):
 /// 1. Ana belgeyi DİSKTEN bağımsız olarak aç (ekrandaki belgeye dokunulmaz) ya da yeni belge oluştur.
 /// 2. Form alanlarını PDFium'un form motoruyla doldur (görünümleri PDFium üretir).
 /// 3. Diğer kaynaklardan gereken sayfaları TEK seferde içe aktar (ortak fontlar bir kez kopyalanır), boş sayfaları ekle.
-/// 4. Kullanılmayan sayfaları sil, kalanları istenen sıraya diz, döndür.
-/// 5. İşaretleme / metin / resim / imzaları yaz.
+/// 4. Kullanılmayan sayfaları sil, kalanları istenen sıraya diz.
+/// 5. İşaretleme / metin / resim / imzaları yaz; sayfaları döndür.
 /// 6. Tam ve şifresiz kaydet. (Silinen sayfaların artıkları sonra pdf_rewriter ile temizlenir.)
-class NativeExportTask extends BackgroundWorkerTask<String?> {
+class NativeExportTask extends BackgroundWorkerTask<NativeExportResult> {
   NativeExportTask(this.job);
 
   final NativeExportJob job;
@@ -79,8 +88,10 @@ class NativeExportTask extends BackgroundWorkerTask<String?> {
   /// Çıktı sayfası → belgedeki şimdiki sırası (içe aktarmadan sonra doldurulur).
   final List<int> _positions = [];
 
+  List<PageTextPatch> _textPatches = const [];
+
   @override
-  String? get result => _error;
+  NativeExportResult get result => NativeExportResult(_error, _textPatches);
 
   @override
   bool run() {
@@ -109,10 +120,12 @@ class NativeExportTask extends BackgroundWorkerTask<String?> {
     if (job.baseId != null && job.formEdits.isNotEmpty) steps.add(_fillForms);
     steps.add(_importPages);
     steps.add(_arrange);
-    if (job.pages.any((p) => p.quarterTurns & 3 != 0)) steps.add(_rotate);
     for (final entry in job.ops) {
       if (entry.$2.isNotEmpty) steps.add(() => _writeOverlays(entry.$1, entry.$2));
     }
+    // İçeriklerden SONRA: PDFium'un çıkardığı metin sayfanın dönüşüne bağlıdır; düzenlenen
+    // satırlar, kaynakta okundukları dönüşle aranmalı.
+    if (job.pages.any((p) => p.quarterTurns & 3 != 0)) steps.add(_rotate);
     steps.add(_save);
     return steps;
   }
@@ -365,6 +378,7 @@ class NativeExportTask extends BackgroundWorkerTask<String?> {
 
   void _save() {
     // Font, kayıttan önce bırakılmalı değil: belge nesnesi olarak kaydedilir; yalnızca tutamaç kapatılır.
+    _textPatches = _writer?.textPatches ?? const [];
     _writer?.dispose();
     _writer = null;
     if (!saveNativeDocument(_d, job.outPath)) _fail('Kaydedilemedi (PDFium hata ${pdfium.FPDF_GetLastError()})');
