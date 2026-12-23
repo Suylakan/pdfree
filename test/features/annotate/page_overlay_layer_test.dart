@@ -311,4 +311,42 @@ void main() {
     await tester.pump();
     expect(await highlightTop(), closeTo(100, 0.01));
   });
+
+  testWidgets('dar harfle ("I") biten seçim atılmaz; altı çizgi harfin yönünü izler', (tester) async {
+    useTallView(tester);
+    final engine = _TextEngine();
+    final container = await openDocument(tester, pdfrx: engine);
+    (container.read(pdfEngineProvider) as FakePdfEngine).glyphTurns = {
+      0: [2, 2, 2],
+    };
+    final session = container.read(editSessionProvider)!;
+    engine.docs[session.pages[0].sourceId] = _FakeDocument([
+      _FakePage(
+        text: Future.value(
+          PdfPageRawText('ABI', const [
+            PdfRect(150, 700, 160, 690),
+            PdfRect(140, 700, 150, 690),
+            PdfRect(138.1, 700, 139, 690),
+          ]),
+        ),
+      ),
+    ]);
+    container.read(editorToolProvider.notifier).select(EditorTool.underline);
+    await pumpLayer(tester, container);
+    await tester.pump();
+
+    await tester.dragFrom(const Offset(158, 105), const Offset(-40, 0), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+
+    final line = firstPageOverlays(container).whereType<MarkupOverlay>().single.lines.single;
+    expect(line.quarterTurns, 2);
+    expect(line.rect.left, closeTo(138.1, 0.01));
+
+    // Yalnızca dar harf seçilse de işaretlenir.
+    container.read(documentControllerProvider.notifier).undo();
+    await tester.pump();
+    await tester.dragFrom(const Offset(138.5, 105), const Offset(-60, 0), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(firstPageOverlays(container).whereType<MarkupOverlay>(), hasLength(1));
+  });
 }

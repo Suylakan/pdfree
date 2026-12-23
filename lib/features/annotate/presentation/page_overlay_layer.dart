@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../../../core/pdf/models/glyph_directions.dart';
 import '../../../core/pdf/models/page_geometry.dart';
 import '../../../core/pdf/models/page_overlay.dart';
 import '../../../core/pdf/pdfrx/page_text_rects.dart';
@@ -74,10 +75,10 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
   final List<Offset> _inkPoints = [];
   Offset? _dragStart;
 
-  /// Sayfa metninin karakter dikdörtgenleri (işaretleme için; ilk kullanımda yüklenir).
-  List<Rect>? _charRects;
+  /// Sayfa metninin karakterleri (işaretleme için; ilk kullanımda yüklenir).
+  List<MarkupChar>? _chars;
 
-  /// [_charRects]'in ait olduğu kaynak sayfa. pdfrx bu katmanı sayfa NUMARASINA göre
+  /// [_chars]'in ait olduğu kaynak sayfa. pdfrx bu katmanı sayfa NUMARASINA göre
   /// yeniden kullanır; yuvaya başka sayfa gelince (silme, taşıma, geri al, başka belge)
   /// önbellek geçersizdir.
   _TextKey? _textKey;
@@ -142,9 +143,9 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
     final textKey = (sourceId: _pageRef.sourceId, sourceIndex: _pageRef.sourceIndex);
     if (textKey != _textKey) {
       _textKey = textKey;
-      _charRects = null;
+      _chars = null;
     }
-    if (tool.isMarkup && _charRects == null) _ensureText(textKey);
+    if (tool.isMarkup && _chars == null) _ensureText(textKey);
 
     // Araç değiştiyse yarım kalan çizim önizlemesi ekranda kalmasın.
     if (!tool.capturesDrag && _draft != null) {
@@ -310,19 +311,27 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
   Future<void> _ensureText(_TextKey key) async {
     if (_textLoading == key) return;
     _textLoading = key;
-    final rects = await _loadCharRects(ref.read(pdfrxEngineProvider).documentOf(key.sourceId), key.sourceIndex);
+    final chars = await _loadChars(
+      ref.read(pdfrxEngineProvider).documentOf(key.sourceId),
+      key.sourceIndex,
+      () => ref.read(pdfEngineProvider).readGlyphDirections(key.sourceId, key.sourceIndex),
+    );
     if (_textLoading == key) _textLoading = null;
     // Bu arada yuvaya başka sayfa geldiyse sonuç eskidir: at. (null: henüz yok, sonra yeniden denenir.)
-    if (!mounted || _textKey != key || rects == null) return;
-    setState(() => _charRects = rects);
+    if (!mounted || _textKey != key || chars == null) return;
+    setState(() => _chars = chars);
   }
 
-  /// Kaynak sayfanın karakter kutularını sayfa koordinatında (sol-üst orijin) yükler.
+  /// Kaynak sayfanın karakterlerini sayfa koordinatında (sol-üst orijin) yükler.
   ///
   /// Görünüm belgesindeki sayfa yerine KAYNAK sayfa kullanılır: görünüm sayfası henüz
   /// ölçülmemiş bir yer tutucu olabilir ve onun `ensureLoaded`'ı sayfayı görünümdeki
   /// sırasıyla kaynak belgede arar (yanlış sayfa). Metin döndürmeden bağımsızdır.
-  static Future<List<Rect>?> _loadCharRects(PdfDocument? document, int index) async {
+  static Future<List<MarkupChar>?> _loadChars(
+    PdfDocument? document,
+    int index,
+    Future<GlyphDirections> Function() readDirections,
+  ) async {
     if (document == null || index < 0 || index >= document.pages.length) return const [];
     try {
       var page = document.pages[index];
@@ -341,7 +350,9 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
         }
       }
       final text = await page.loadStructuredText();
-      return charRectsInPageSpace(text, page);
+      // Yönler okunamazsa metin yatay sayılır; işaretleme yine çalışır.
+      final directions = await readDirections().catchError((_) => GlyphDirections.none);
+      return directedCharsInPageSpace(text, page, directions);
     } catch (_) {
       return const []; // metin okunamadı: sürüklenen alanın kendisi işaretlenir
     }
@@ -379,8 +390,15 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
           width: settings.inkWidth,
         );
       } else if (tool.isMarkup && _dragStart != null) {
-        final lines = markupLinesForDrag(_charRects ?? const [], _dragStart!, current);
-        _draft = MarkupOverlay(id: 'draft', kind: _kindOf(tool), lines: lines, color: settings.colorFor(tool));
+        final lines = markupLinesForDrag(
+          _chars ?? const [],
+          _dragStart!,
+          current,
+          viewTurns: _geometry.quarterTurns,
+        );
+        _draft = lines.isEmpty
+            ? null
+            : MarkupOverlay(id: 'draft', kind: _kindOf(tool), lines: lines, color: settings.colorFor(tool));
       }
     });
   }
@@ -399,12 +417,7 @@ class _PageOverlayLayerState extends ConsumerState<PageOverlayLayer> {
     final id = newId('o');
     final overlay = switch (draft) {
       InkOverlay() => InkOverlay(id: id, strokes: draft.strokes, color: draft.color, width: draft.width),
-      MarkupOverlay() when draft.lines.every((l) => l.rect.width > 1 && l.rect.height > 1) => MarkupOverlay(
-        id: id,
-        kind: draft.kind,
-        lines: draft.lines,
-        color: draft.color,
-      ),
+      MarkupOverlay() => MarkupOverlay(id: id, kind: draft.kind, lines: draft.lines, color: draft.color),
       _ => null,
     };
     if (overlay != null) _controller.upsertOverlay(_pageRef.id, overlay);

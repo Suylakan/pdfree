@@ -10,6 +10,7 @@ import '../../errors/app_failure.dart';
 import '../../files/safe_file_writer.dart';
 import '../export/export_plan.dart';
 import '../models/form_field.dart';
+import '../models/glyph_directions.dart';
 import '../models/source_document.dart';
 import '../pdf_engine.dart';
 import '../postprocess/pdf_text_patch.dart';
@@ -191,6 +192,13 @@ class PdfrxPdfEngine implements PdfEngine {
     final file = _files[sourceId];
     if (file == null) return const [];
     return _runner.computeCooperativeTask(createTextObjectsReadTask, (NativeSource(file.path, file.password), pageIndex));
+  }
+
+  @override
+  Future<GlyphDirections> readGlyphDirections(String sourceId, int pageIndex) async {
+    final document = _documents[sourceId];
+    if (document == null) return GlyphDirections.none;
+    return _runner.computeCooperativeTask(createGlyphDirectionsReadTask, pageIndex, document: document);
   }
 
   // ------------------------------------------------------------------ Dışa aktarma

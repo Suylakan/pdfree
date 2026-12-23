@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'export/export_plan.dart';
 import 'models/form_field.dart';
+import 'models/glyph_directions.dart';
 import 'models/source_document.dart';
 import 'postprocess/pdf_text_patch.dart';
 import 'text_lines.dart';
@@ -51,6 +52,9 @@ abstract interface class PdfEngine {
 
   /// Kaynağın [pageIndex] sayfasındaki metin nesneleri (metin düzenleme için).
   Future<List<PdfTextObject>> readTextObjects(String sourceId, int pageIndex);
+
+  /// Kaynağın [pageIndex] sayfasındaki karakterlerin okuma yönleri.
+  Future<GlyphDirections> readGlyphDirections(String sourceId, int pageIndex);
 
   /// [plan]'a göre yeni bir PDF üretir ve [nearPath] ile AYNI klasörde geçici bir
   /// dosyaya yazar; geçici dosyanın yolunu döndürür. Asıl hedefe taşıma işini

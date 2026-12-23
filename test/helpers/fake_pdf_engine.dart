@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:pdfree/core/errors/app_failure.dart';
 import 'package:pdfree/core/pdf/export/export_plan.dart';
 import 'package:pdfree/core/pdf/models/form_field.dart';
+import 'package:pdfree/core/pdf/models/glyph_directions.dart';
 import 'package:pdfree/core/pdf/models/source_document.dart';
 import 'package:pdfree/core/pdf/pdf_engine.dart';
 import 'package:pdfree/core/pdf/text_lines.dart';
@@ -90,6 +91,13 @@ class FakePdfEngine implements PdfEngine {
 
   @override
   Future<List<PdfTextObject>> readTextObjects(String sourceId, int pageIndex) async => textObjects[pageIndex] ?? const [];
+
+  /// Sayfa dizini → karakterlerin okuma yönleri.
+  Map<int, List<int>> glyphTurns = {};
+
+  @override
+  Future<GlyphDirections> readGlyphDirections(String sourceId, int pageIndex) async =>
+      GlyphDirections(glyphTurns[pageIndex] ?? const []);
 
   @override
   Future<String> exportToTemp(ExportPlan plan, {required String nearPath, void Function(double)? onProgress}) async {

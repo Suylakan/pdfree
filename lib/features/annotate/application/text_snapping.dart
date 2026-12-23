@@ -3,22 +3,29 @@ import 'dart:ui';
 
 import '../../../core/pdf/models/page_overlay.dart';
 
+/// Sayfadaki bir karakter: kutusu (döndürülmemiş sayfa, sol-üst orijin) ve okuma yönü
+/// (saat yönünde çeyrek dönüş; 0 = soldan sağa, 1 = yukarıdan aşağı).
+typedef MarkupChar = ({Rect rect, int quarterTurns});
+
 /// Sürükleme ile metin işaretlemenin çekirdeği: kullanıcının başlangıç ve bitiş
 /// noktalarına göre metni satır satır kaplayan dikdörtgenleri ve okuma yönlerini bulur.
 ///
-/// [charRects]: sayfadaki her karakterin dikdörtgeni (döndürülmemiş sayfa, sol-üst orijin).
+/// [viewTurns]: sayfanın ekrandaki dönüşü; yalnızca metinsiz sayfada kullanılır.
 /// Saf fonksiyondur; birim testleriyle doğrulanır.
-List<MarkupLine> markupLinesForDrag(List<Rect> charRects, Offset start, Offset end) {
-  final usable = <int>[];
-  for (var i = 0; i < charRects.length; i++) {
-    final r = charRects[i];
-    if (r.width > 0.01 && r.height > 0.01) usable.add(i);
+List<MarkupLine> markupLinesForDrag(List<MarkupChar> pageChars, Offset start, Offset end, {int viewTurns = 0}) {
+  final usable = [
+    for (final c in pageChars)
+      if (c.rect.width > 0.01 && c.rect.height > 0.01) c,
+  ];
+  // Taranmış (metinsiz) sayfa: sürüklenen alanın kendisi, ekranda göründüğü yönde işaretlenir.
+  if (usable.isEmpty) {
+    final area = Rect.fromPoints(start, end);
+    if (area.width <= 1 || area.height <= 1) return const [];
+    return [MarkupLine(area, quarterTurns: (4 - viewTurns) % 4)];
   }
-  // Taranmış (metinsiz) sayfa: sürüklenen alanın kendisi işaretlenir.
-  if (usable.isEmpty) return [MarkupLine(Rect.fromPoints(start, end))];
 
-  final chars = [for (final i in usable) charRects[i]];
-  final turns = _readingTurns(chars);
+  final chars = [for (final c in usable) c.rect];
+  final turns = [for (final c in usable) c.quarterTurns];
   final a = _nearest(chars, turns, start);
   final b = _nearest(chars, turns, end);
 
@@ -36,7 +43,8 @@ List<MarkupLine> markupLinesForDrag(List<Rect> charRects, Offset start, Offset e
         turns[i] == lineTurns &&
         r.center.dy >= current.top &&
         r.center.dy <= current.bottom &&
-        r.left >= current.left - r.height) {
+        // Sağdan sola yazıda (Arapça, İbranice) satır sola doğru uzar.
+        r.right >= current.left - r.height) {
       line = current.expandToInclude(r);
       continue;
     }
@@ -46,28 +54,6 @@ List<MarkupLine> markupLinesForDrag(List<Rect> charRects, Offset start, Offset e
   }
   close();
   return lines;
-}
-
-/// Her karakterin okuma yönü (çeyrek dönüş). PDF karakter kutuları yönü söylemez; ardışık
-/// komşu karakterlerin birbirine göre konumundan çıkarılır.
-List<int> _readingTurns(List<Rect> chars) {
-  final result = List<int?>.filled(chars.length, null);
-  final votes = List.filled(4, 0);
-  for (var i = 0; i + 1 < chars.length; i++) {
-    final a = chars[i];
-    final b = chars[i + 1];
-    final step = b.center - a.center;
-    final size = math.max(math.max(a.longestSide, b.longestSide), 1.0);
-    // Uzaktaki karakter yeni satır ya da başka sütundur; üst üste binen yön göstermez.
-    if (step.distance > 2 * size || step.distance < 0.1 * size) continue;
-    final turn = step.dx.abs() >= step.dy.abs() ? (step.dx > 0 ? 0 : 2) : (step.dy > 0 ? 1 : 3);
-    votes[turn]++;
-    result[i] ??= turn;
-    result[i + 1] = turn;
-  }
-  // Tek başına duran karakterler (ör. tablodaki tek rakam) sayfanın genel yönündedir.
-  final common = votes.indexOf(votes.reduce(math.max));
-  return [for (final turn in result) turn ?? common];
 }
 
 /// [r]'yi, metnin soldan sağa ve satırların yukarıdan aşağı ilerlediği uzaya çevirir.
