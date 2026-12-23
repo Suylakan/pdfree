@@ -207,6 +207,48 @@ void main() {
     expect({for (final c in await openChars(flat)) c.quarterTurns}, {0});
   });
 
+  /// [text] içerikli, 16 puntoluk Japonca (ya da [firstChar]'lı) sayfanın satırları.
+  Future<List<MarkupLine>> linesOf(String name, String text, {int firstChar = 0x3042, String encoding = 'Identity-H'}) async {
+    final font = (await rootBundle.load(kTextBoxFontAsset)).buffer.asUint8List();
+    final path = '${dir.path}/$name.pdf';
+    await File(path).writeAsBytes(_identityPdf(font, encoding: encoding, firstChar: firstChar, text: text));
+    final chars = await openChars(path);
+    final glyphs = [for (final c in chars) if (c.rect.width > 0.01 && c.rect.height > 0.01) c];
+    return markupLinesForDrag(chars, glyphs.first.rect.center, glyphs.last.rect.center);
+  }
+
+  test('harfleri ayrı ayrı yazılmış dikey Japonca sütun (Chrome) tek satırdır', () async {
+    const column = '1 0 0 1 200 260 Tm <0024> Tj 0 -15.7 Td <0025> Tj 0 -15.7 Td <0026> Tj 0 -15.7 Td <0027> Tj';
+    for (final encoding in ['Identity-H', 'Identity-V']) {
+      final lines = await linesOf('chrome_$encoding', column, encoding: encoding);
+      expect([for (final l in lines) l.quarterTurns], [1], reason: '$encoding: $lines');
+    }
+    // Rakam ya da Latin harf sütunu dikey yazı değildir.
+    expect({for (final l in await linesOf('latin_sutun', column, firstChar: 0x41)) l.quarterTurns}, {0});
+  });
+
+  test('yatay Japonca yatay kalır: tek harflik satırın altındaki satır da bölünmez', () async {
+    final lines = await linesOf(
+      'yatay_japonca',
+      // Tek harflik satır; altında (1,1 harf boyu) her harfi ayrı nesne olan dört harflik satır.
+      '1 0 0 1 100 200 Tm <0024> Tj 0 -17.6 Td <0025> Tj 9.6 0 Td <0026> Tj 9.6 0 Td <0027> Tj 9.6 0 Td <0028> Tj',
+    );
+    expect([for (final l in lines) l.quarterTurns], [0, 0], reason: '$lines');
+  });
+
+  for (final (name, flip) in [('sayfa aynalı', true), ('metin aynalı', false)]) {
+    test('eksi puntoyla yazılmış düz metin baş aşağı sayılmaz ($name)', () async {
+      // Bazı .NET rapor programlarının yazdığı biçim: aynalı eksen, eksi punto, eksi yatay ölçek.
+      final upright = flip
+          ? 'ET q 1 0 0 -1 0 300 cm BT -100 Tz /F1 -16 Tf 1 0 0 1 60 100 Tm <0024002500260027> Tj ET Q BT'
+          : '-100 Tz /F1 -16 Tf 1 0 0 -1 60 200 Tm <0024002500260027> Tj';
+      final lines = await linesOf('eksi_$flip', upright, firstChar: 0x41);
+      expect([for (final l in lines) l.quarterTurns], [0], reason: '$lines');
+      expect(lines.single.rect.left, closeTo(60, 3));
+      expect(lines.single.rect.width, greaterThan(25));
+    });
+  }
+
   test('yönler açık belgeden okunur: dosya bu arada silinse de kaybolmaz', () async {
     final file = File('${dir.path}/silinen.pdf');
     final source = pdf.PdfDocument();
@@ -240,8 +282,16 @@ Offset _turnAround(Offset p, Offset center, int turns) {
   return center + d;
 }
 
-/// CID fontlu küçük PDF: dört, dört ve bir harflik üç metin nesnesi.
-List<int> _identityPdf(List<int> font, {required String encoding}) {
+/// CID fontlu küçük PDF. Varsayılan içerik: dört, dört ve bir harflik üç metin nesnesi.
+/// 0x24–0x30 glifleri [firstChar]'dan başlayan karakterlere karşılık gelir.
+List<int> _identityPdf(
+  List<int> font, {
+  required String encoding,
+  int firstChar = 0x41,
+  String text =
+      '1 0 0 1 220 260 Tm <0024002500260027> Tj 1 0 0 1 160 260 Tm <00280029002A002B> Tj '
+      '1 0 0 1 100 260 Tm <002C> Tj',
+}) {
   final bytes = <int>[...latin1.encode('%PDF-1.7\n')];
   final offsets = <int>[];
   void object(String head, [List<int>? stream]) {
@@ -256,13 +306,10 @@ List<int> _identityPdf(List<int> font, {required String encoding}) {
     bytes.addAll(latin1.encode('endobj\n'));
   }
 
-  final content = latin1.encode(
-    'BT /F1 16 Tf 1 0 0 1 220 260 Tm <0024002500260027> Tj 1 0 0 1 160 260 Tm <00280029002A002B> Tj '
-    '1 0 0 1 100 260 Tm <002C> Tj ET',
-  );
+  final content = latin1.encode('BT /F1 16 Tf $text ET');
   final toUnicode = latin1.encode(
     '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def /CMapType 2 def '
-    '1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0024> <0030> <0041> endbfrange '
+    '1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0024> <0030> <${firstChar.toRadixString(16).padLeft(4, '0')}> endbfrange '
     'endcmap end end',
   );
   object('<< /Type /Catalog /Pages 2 0 R >>');

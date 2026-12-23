@@ -135,73 +135,165 @@ GlyphDirections _readGlyphDirections(FPDF_PAGE page) {
   final textPage = p.FPDFText_LoadPage(page);
   if (textPage == ffi.nullptr) return GlyphDirections.none;
   final origin = calloc<ffi.Double>(2);
+  final fontSize = calloc<ffi.Float>();
+  final matrix = calloc<FS_MATRIX>();
   final actualTextKey = 'ActualText'.toNativeUtf8();
   try {
     final space = RegExp(r'\s');
     final count = p.FPDFText_CountChars(textPage);
     final turns = <int>[];
-    final fonts = <int>[]; // karakterin fontu (adres; 0: bilinmiyor)
-    final verticalFonts = <int>{};
     final runs = <({int start, int end})>[];
+    final glyphs = <_PlacedGlyph>[];
+    final verticalFonts = <int>{};
     var object = 0, font = 0;
     int? runStart; // nesnenin metni /ActualText'ten geliyorsa ilk karakteri
-    Offset? previous; // aynı nesnedeki önceki karakterin yazım noktası
     void closeRun() {
       if (runStart case final start?) runs.add((start: start, end: turns.length));
       runStart = null;
     }
 
     for (var i = 0; i < count; i++) {
-      final char = String.fromCharCode(p.FPDFText_GetUnicode(textPage, i));
+      final code = p.FPDFText_GetUnicode(textPage, i);
+      final char = String.fromCharCode(code);
       if (space.hasMatch(char)) continue;
-      final angle = p.FPDFText_GetCharAngle(textPage, i); // radyan; hata: -1
-      final quarter = angle < 0 ? 0 : (angle / (math.pi / 2)).round() % 4;
 
       final obj = p.FPDFText_GetTextObject(textPage, i);
       if (obj.address != object) {
         closeRun();
         object = obj.address;
-        previous = null;
-        font = obj == ffi.nullptr ? 0 : p.FPDFTextObj_GetFont(obj).address;
-        if (obj != ffi.nullptr && _hasActualText(obj, actualTextKey.cast())) runStart = turns.length;
+        font = 0;
+        fontSize.value = 0;
+        if (obj != ffi.nullptr) {
+          font = p.FPDFTextObj_GetFont(obj).address;
+          p.FPDFTextObj_GetFontSize(obj, fontSize);
+          if (_hasActualText(obj, actualTextKey.cast())) runStart = turns.length;
+        }
       }
+      final angle = p.FPDFText_GetCharAngle(textPage, i); // radyan; hata: -1
+      var quarter = angle < 0 ? 0 : (angle / (math.pi / 2)).round() % 4;
+      // Bazı programlar düz yazıyı eksi punto + aynalı matrisle yazar: açı yarım tur fazla çıkar.
+      if (fontSize.value < 0) quarter = (quarter + 2) % 4;
+
       if (font != 0 && p.FPDFText_GetCharOrigin(textPage, i, origin, origin + 1) != 0) {
-        final now = Offset(origin[0], origin[1]);
-        if (previous != null && _advancesDownwards(now - previous, quarter)) verticalFonts.add(font);
-        previous = now;
+        final fullWidth = _isFullWidth(code);
+        final glyph = _PlacedGlyph(
+          Offset(origin[0], origin[1]),
+          object: object,
+          font: font,
+          quarter: quarter,
+          first: turns.length,
+          // Punto yalnızca Çince / Japonca / Korece harflerde gerekir.
+          em: fullWidth && p.FPDFText_GetMatrix(textPage, i, matrix) != 0
+              ? fontSize.value.abs() * math.sqrt(matrix.ref.c * matrix.ref.c + matrix.ref.d * matrix.ref.d)
+              : 0,
+        );
+        if (glyphs.lastOrNull case final previous?) {
+          if (glyph.isStackedInObject(previous)) verticalFonts.add(font);
+          glyph.linkTo(previous);
+        }
+        glyphs.add(glyph);
       }
-      for (var unit = 0; unit < char.length; unit++) {
-        turns.add(quarter);
-        fonts.add(font);
-      }
+      turns.addAll(List.filled(char.length, quarter));
     }
     closeRun();
-    // Dikey yazım (Japonca / Çince sütun) fontun özelliğidir: harfler dik durur, satır aşağı akar.
-    if (verticalFonts.isNotEmpty) {
-      for (var i = 0; i < turns.length; i++) {
-        if (verticalFonts.contains(fonts[i])) turns[i] = (turns[i] + 1) % 4;
+    // Dikey yazım (Japonca / Çince sütun): harfler dik durur, satır aşağı akar.
+    for (final (i, glyph) in glyphs.indexed) {
+      final next = i + 1 < glyphs.length ? glyphs[i + 1] : null;
+      if (verticalFonts.contains(glyph.font) || glyph.continuesColumn || (next != null && next.continuesColumn)) {
+        final end = next?.first ?? turns.length;
+        for (var unit = glyph.first; unit < end; unit++) {
+          turns[unit] = (glyph.quarter + 1) % 4;
+        }
       }
     }
     return GlyphDirections(turns, actualTextRuns: runs);
   } finally {
     calloc
       ..free(origin)
+      ..free(fontSize)
+      ..free(matrix)
       ..free(actualTextKey);
     p.FPDFText_ClosePage(textPage);
   }
 }
 
-/// [quarter] yönünde duran bir harften sonraki harf, satır boyunca değil harfin ALTINA mı
-/// yazılmış? [step]: iki yazım noktasının farkı (PDF uzayı, y yukarı).
-bool _advancesDownwards(Offset step, int quarter) {
-  final (along, down) = switch (quarter) {
-    1 => (-step.dy, -step.dx),
-    2 => (-step.dx, step.dy),
-    3 => (step.dy, step.dx),
-    _ => (step.dx, -step.dy),
-  };
-  return down > 0.01 && down > 2 * along.abs();
+/// Dikey yazımı bulmak için bir harfin sayfadaki yeri ([origin]: PDF uzayı, y yukarı).
+class _PlacedGlyph {
+  _PlacedGlyph(
+    this.origin, {
+    required this.object,
+    required this.font,
+    required this.quarter,
+    required this.first,
+    required this.em,
+  });
+
+  final Offset origin;
+  final int object, font;
+
+  /// Harfin durduğu yön (çeyrek dönüş).
+  final int quarter;
+
+  /// Yön listesindeki ilk dizini.
+  final int first;
+
+  /// Tam genişlikli harfin puntosu (sayfa ölçeğinde); diğer harflerde 0.
+  final double em;
+
+  _PlacedGlyph? _above;
+  bool _inRow = false;
+
+  /// Önceki harfin tam altında ve ikisi de yatay bir satırın parçası değil.
+  bool get continuesColumn => _above != null && !_inRow && !_above!._inRow;
+
+  /// Önceki harften buna, harfin kendi yönüne göre: satır boyunca ve harfin altına doğru.
+  (double, double) _stepFrom(_PlacedGlyph previous) {
+    final step = origin - previous.origin;
+    return switch (quarter) {
+      1 => (-step.dy, -step.dx),
+      2 => (-step.dx, step.dy),
+      3 => (step.dy, step.dx),
+      _ => (step.dx, -step.dy),
+    };
+  }
+
+  /// Aynı metin nesnesinde bir sonraki harf ALTA yazılmışsa font dikey yazım fontudur: yatay
+  /// fontta bir nesnenin harfleri hep aynı satırdadır.
+  bool isStackedInObject(_PlacedGlyph previous) {
+    if (previous.object != object) return false;
+    final (along, down) = _stepFrom(previous);
+    return down > 0.01 && down > 2 * along.abs();
+  }
+
+  /// Her harfi ayrı nesne yazan programlar (ör. Chrome) için: art arda gelen iki tam genişlikli
+  /// harf, bir harf boyu arayla tam alt alta mı, yoksa yan yana mı? Rakam ve Latin harflerine
+  /// uygulanmaz: tek haneli bir tablo sütunu dikey yazı değildir.
+  void linkTo(_PlacedGlyph previous) {
+    final size = math.max(em, previous.em);
+    if (size <= 0 || previous.quarter != quarter) return;
+    final (along, down) = _stepFrom(previous);
+    if (down.abs() < 0.3 * size && along > 0.3 * size && along < 3 * size) {
+      _inRow = previous._inRow = true;
+    } else if (em > 0 &&
+        previous.em > 0 &&
+        previous.font == font &&
+        along.abs() < 0.1 * size &&
+        down > 0.7 * size &&
+        down < 1.15 * size) {
+      _above = previous;
+    }
+  }
 }
+
+/// Çince / Japonca / Korece yazının tam genişlikli harf ve işaretleri.
+bool _isFullWidth(int code) =>
+    (code >= 0x2E80 && code <= 0x9FFF) ||
+    (code >= 0xAC00 && code <= 0xD7A3) ||
+    (code >= 0xF900 && code <= 0xFAFF) ||
+    (code >= 0xFE30 && code <= 0xFE4F) ||
+    (code >= 0xFF00 && code <= 0xFFEF) ||
+    (code >= 0x20000 && code <= 0x3FFFF) ||
+    const {0x2014, 0x2015, 0x2025, 0x2026}.contains(code); // uzun çizgi ve üç nokta
 
 /// Nesne, metni `/ActualText` ile verilen işaretli içeriğin parçası mı?
 bool _hasActualText(FPDF_PAGEOBJECT obj, FPDF_BYTESTRING key) {
