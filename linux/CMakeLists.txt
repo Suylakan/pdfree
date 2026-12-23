@@ -83,6 +83,9 @@ endif()
 set(PDFREE_ORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
 set(PDFREE_ORT_LIB "${PDFREE_ORT_DIR}/${PDFREE_ORT_ARCH}/libonnxruntime.so")
 if(NOT EXISTS "${PDFREE_ORT_LIB}")
+  # Yarıda kesilen yapılandırma, varsayılan kurulum klasörünü (/usr/local) önbelleğe yazar ve
+  # sonraki derleme oraya kurmaya çalışırdı.
+  unset(CMAKE_INSTALL_PREFIX CACHE)
   message(FATAL_ERROR "ONNX Runtime yok. Önce çalıştırın: python3 tool/fetch_onnxruntime.py linux")
 endif()
 set(USE_SYSTEM_ONNXRUNTIME ON CACHE BOOL "Use system-installed ONNX Runtime" FORCE)

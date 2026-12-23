@@ -45,6 +45,17 @@ flutter run -d windows
 flutter test
 ```
 
+Mac ve Linux'ta:
+
+```bash
+flutter pub get
+python3 tool/fetch_onnxruntime.py
+flutter run -d macos    # Linux'ta: -d linux
+```
+
+Mac için Xcode ve macOS 14+; Linux için (Ubuntu adlarıyla) `clang cmake ninja-build pkg-config
+libgtk-3-dev liblzma-dev` gerekir.
+
 `fetch_onnxruntime.py` bulunduğunuz bilgisayarın platformunu hazırlar (Mac'te: iPhone ve Mac).
 Android'de ek adım yoktur.
 

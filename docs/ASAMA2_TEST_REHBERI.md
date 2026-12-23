@@ -4,6 +4,7 @@ Uygulamayı çalıştırmak için:
 
 ```powershell
 cd C:\dev\pdfree
+python tool\fetch_onnxruntime.py   # yalnızca ilk kurulumda
 flutter run -d windows
 ```
 

@@ -88,7 +88,7 @@ yerde, aynı boyutta; eski metin aranınca bulunmuyor; metin seçilip kopyalanab
 
 ## Doğrulama
 
-- `flutter analyze`: sorun yok. `flutter test`: 407 test geçti, 1 test atlandı (içerik akışında yerinde
+- `flutter analyze`: sorun yok. `flutter test`: 412 test geçti, 1 test atlandı (içerik akışında yerinde
   düzenleme, CMYK / desen / satır içi resim içeren sayfaların piksel karşılaştırması, görünmez
   OCR katmanı, düzenleyicinin yazılanı kaybetmemesi, okuma sırası, Türkçe düzeltmesi).
 - Windows, gerçek pencere: 10 senaryonun hepsi (OCR, metin düzenleme, form, çizim, resimden PDF):

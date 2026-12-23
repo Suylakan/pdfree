@@ -8,6 +8,9 @@ void registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
     final pdfium = await rootBundle.loadString('assets/licenses/pdfium.txt');
     yield LicenseEntryWithLineBreaks(const ['PDFium'], pdfium);
+    // PDFium'un içine derlenmiş kitaplıklar (OpenJPEG, Little CMS, FreeType…)
+    final pdfiumNotices = await rootBundle.loadString('assets/licenses/pdfium_third_party_notices.txt');
+    yield LicenseEntryWithLineBreaks(const ['PDFium'], pdfiumNotices);
     final noto = await rootBundle.loadString('assets/licenses/noto_sans_ofl.txt');
     yield LicenseEntryWithLineBreaks(const ['Noto Sans'], noto);
     // OCR: ONNX Runtime (yerel kitaplık) ve PaddleOCR modelleri

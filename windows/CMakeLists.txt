@@ -53,6 +53,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Eklentinin "sistem ONNX Runtime" yolu kullanılır; üçüncü taraf aynadan indirme yapılmaz.
 set(PDFREE_ORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime")
 if(NOT EXISTS "${PDFREE_ORT_DIR}/lib/onnxruntime.dll")
+  # Yarıda kesilen yapılandırma, varsayılan kurulum klasörünü (C:/Program Files) önbelleğe yazar
+  # ve sonraki derleme oraya kurmaya çalışırdı.
+  unset(CMAKE_INSTALL_PREFIX CACHE)
   message(FATAL_ERROR "ONNX Runtime yok. Önce çalıştırın: python tool/fetch_onnxruntime.py")
 endif()
 set(ONNXRUNTIME_ROOT_DIR "${PDFREE_ORT_DIR}" CACHE PATH "ONNX Runtime root directory" FORCE)
