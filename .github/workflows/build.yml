@@ -1,0 +1,200 @@
+# Her platformda derler ve OCR'yi gerçek modellerle çalıştırır.
+# Geliştirme bilgisayarında bulunmayan Mac, iPhone ve Linux yalnızca burada sınanabilir.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Elle başlatılan (Mac'li) çalışmayı sonraki gönderim iptal etmesin.
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - &flutter
+        name: Flutter kur
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
+          "$RUNNER_TEMP/flutter/bin/flutter" pub get
+      # Apple paketi her bilgisayarda hazırlanabilir: düzeni burada da denetlenir (test/tool).
+      - run: python3 tool/fetch_onnxruntime.py ios macos linux
+      - run: flutter analyze
+      - run: flutter test
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Derleme araçları
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
+      - *flutter
+      - run: python3 tool/fetch_onnxruntime.py linux
+      - run: flutter build linux --release
+      - name: ONNX Runtime pakette ve bulunuyor mu?
+        run: |
+          lib=build/linux/x64/release/bundle/lib
+          test -f "$lib/libonnxruntime.so.1"
+          ldd "$lib/libflutter_onnxruntime_plugin.so" | tee ldd.txt
+          grep -q "bundle/lib/.*libonnxruntime.so.1" ldd.txt
+      - name: Uygulama testleri
+        timeout-minutes: 20
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24" flutter test integration_test/all.dart -d linux
+      - run: tar -C build/linux/x64/release -czf pdfree-linux-x64.tar.gz bundle
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pdfree-linux-x64
+          path: pdfree-linux-x64.tar.gz
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - *flutter
+      - run: python tool/fetch_onnxruntime.py windows
+      - run: flutter build windows --release
+      - run: test -f build/windows/x64/runner/Release/onnxruntime.dll
+      - run: flutter test integration_test/all.dart -d windows
+        timeout-minutes: 20
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pdfree-windows-x64
+          path: build/windows/x64/runner/Release
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - *flutter
+      - run: flutter build apk --release --split-per-abi
+      - name: İnternet izni olmamalı
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            "$aapt2" dump permissions "$apk" > izinler.txt
+            cat izinler.txt
+            if grep -q "android.permission.INTERNET" izinler.txt; then echo "::error::$apk internet izni istiyor"; exit 1; fi
+          done
+      - name: OCR testi (öykünücü)
+        timeout-minutes: 35
+        run: |
+          sudo chmod 666 /dev/kvm
+          # avdmanager ile emulator aynı klasöre baksın (bu makinede XDG_CONFIG_HOME ayarlı).
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          yes | "$bin/sdkmanager" --licenses > /dev/null || true
+          "$bin/sdkmanager" emulator platform-tools "$image" > /dev/null
+          echo no | "$bin/avdmanager" create avd --name test --package "$image" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x test
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 600 bash -c 'until [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          flutter test integration_test/ocr_test.dart -d emulator-5554
+      - name: Öykünücü günlüğü (yalnızca hata olursa)
+        if: failure()
+        run: |
+          df -h /
+          tail -n 100 emulator.log || true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pdfree-android
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+
+  # Özel depoda Mac dakikaları pahalıdır: orada yalnızca elle başlatılınca çalışır.
+  macos:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - *flutter
+      - run: python3 tool/fetch_onnxruntime.py macos
+      - run: flutter build macos --release
+      - name: ONNX Runtime Microsoft'tan mı, doğru yerde mi, uygulamayla mı imzalı?
+        run: |
+          app=$(ls -d build/macos/Build/Products/Release/*.app)
+          exe="$app/Contents/MacOS/$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)"
+          dylib="$app/Contents/Frameworks/libonnxruntime.1.dylib"
+          test -f "$dylib"
+          test "$(lipo -archs "$exe")" = arm64
+          otool -L "$exe" | grep "@rpath/libonnxruntime.1.dylib"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$dylib" 2> imza.txt
+          cat imza.txt
+          # Microsoft'un imzası kaldıysa korumalı çalışma ortamında kitaplık yüklenmez.
+          if grep -q "TeamIdentifier=UBF8T346G9" imza.txt; then echo "::error::kitaplık yeniden imzalanmamış"; exit 1; fi
+          state=build/macos/SourcePackages/workspace-state.json
+          test -f "$state"
+          if grep -qi masicai "$state"; then echo "::error::üçüncü taraf ONNX Runtime"; exit 1; fi
+      # Tek uygulama: her test dosyası ayrı derlenirse macOS, değişen imza için izin penceresi açabilir.
+      - name: Uygulama testleri
+        timeout-minutes: 25
+        run: |
+          flutter test integration_test/all.dart -d macos
+      - run: ditto -c -k --keepParent build/macos/Build/Products/Release/*.app pdfree-macos-arm64.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pdfree-macos-arm64-${{ matrix.os }}
+          path: pdfree-macos-arm64.zip
+
+  ios:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - *flutter
+      - run: python3 tool/fetch_onnxruntime.py ios
+      - run: flutter build ios --release --no-codesign
+      - name: ONNX Runtime uygulamanın içinde mi?
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          # Ayrı dosya olarak gömülürse App Store reddeder (ITMS-90208).
+          if find "$app" -iname "*onnxruntime*.framework" -o -iname "*onnxruntime*.dylib" | grep .; then echo "::error::ONNX Runtime gömülmüş"; exit 1; fi
+          test -f "$app/PrivacyInfo.xcprivacy"
+          state=build/ios/SourcePackages/workspace-state.json
+          test -f "$state"
+          if grep -qi masicai "$state"; then echo "::error::üçüncü taraf ONNX Runtime"; exit 1; fi
+      - name: OCR testi (simülatör)
+        timeout-minutes: 25
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          flutter test integration_test/ocr_test.dart -d "$udid"

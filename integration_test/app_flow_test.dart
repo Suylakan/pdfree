@@ -60,6 +60,8 @@ void main() {
     int overlayCount() => state().session!.pages.fold(0, (n, p) => n + p.overlays.length);
 
     // Kalem: sayfanın üzerine çiz
+    await tester.ensureVisible(find.byTooltip('Kalem').first); // dar pencerede kaydırılır
+    await tester.pump();
     await tester.tap(find.byTooltip('Kalem'));
     await settle(tester, 5);
     final viewer = tester.getRect(find.byType(PdfViewer));
@@ -86,6 +88,8 @@ void main() {
     await settle(tester, 20);
 
     // Metin aracı: sayfaya dokun, yaz, onayla
+    await tester.ensureVisible(find.byTooltip('Metin').first); // dar pencerede kaydırılır
+    await tester.pump();
     await tester.tap(find.byTooltip('Metin'));
     await settle(tester, 5);
     await tester.tapAt(viewer.center);

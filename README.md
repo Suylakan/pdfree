@@ -40,10 +40,17 @@ Visual Studio C++ araçları ve Windows SDK; Android için NDK.
 
 ```powershell
 flutter pub get
-python tool\fetch_onnxruntime.py   # bir kez: OCR için Microsoft'un resmî ONNX Runtime'ı (Windows / Linux)
+python tool\fetch_onnxruntime.py   # bir kez: OCR için Microsoft'un resmî ONNX Runtime'ı
 flutter run -d windows
 flutter test
 ```
+
+`fetch_onnxruntime.py` bulunduğunuz bilgisayarın platformunu hazırlar (Mac'te: iPhone ve Mac).
+Android'de ek adım yoktur.
+
+Mac, iPhone ve Linux sürümleri [`.github/workflows/build.yml`](.github/workflows/build.yml) ile
+GitHub'da derlenip sınanabilir. Mac sürümü yalnızca Apple silicon (M1 ve sonrası) içindir:
+Microsoft, ONNX Runtime'ı Intel Mac için artık yayımlamıyor.
 
 ## Mimari
 
@@ -58,6 +65,7 @@ lib/
 │   └── storage/    # cihazda küçük kalıcı veriler
 ├── features/       # her özellik: presentation / application / domain / data
 └── l10n/           # Türkçe (ana) ve İngilizce metinler
+third_party/        # projeye alınan kaynaklar: flutter_onnxruntime kopyası ve Microsoft'un köprü kodu
 ```
 
 Düzenlemeler orijinal PDF'e anında yazılmaz: bellekte değişmez bir `EditSession`

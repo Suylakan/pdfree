@@ -53,3 +53,5 @@ app.*.map.json
 # ONNX Runtime — tool/fetch_onnxruntime.py ile indirilir
 windows/third_party/onnxruntime/
 linux/third_party/onnxruntime/
+third_party/flutter_onnxruntime-*/ios/flutter_onnxruntime/onnxruntime-*/
+third_party/flutter_onnxruntime-*/macos/flutter_onnxruntime/onnxruntime-*/

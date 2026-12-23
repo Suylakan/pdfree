@@ -47,8 +47,10 @@ dependencies:
   # PDF şifreleme (AES-256) için saf Dart kriptografi (MIT)
   pointycastle: ^4.0.0
   # Aşama 3: cihaz üzerinde OCR (PaddleOCR modelleri, Microsoft ONNX Runtime; MIT)
-  # Sabit sürüm: tool/fetch_onnxruntime.py ile alınan ONNX Runtime 1.28.0 ile eşleşmeli.
-  flutter_onnxruntime: 1.10.0
+  # Projedeki kopya: iPhone/Mac'te yalnızca Microsoft'un dosyaları kullanılsın (bkz. klasördeki PDFREE.md).
+  # tool/fetch_onnxruntime.py ile alınan ONNX Runtime 1.28.0 ile eşleşmeli.
+  flutter_onnxruntime:
+    path: third_party/flutter_onnxruntime-1.10.0
 
   intl: any
   path: any
@@ -63,6 +65,9 @@ dev_dependencies:
   pdf: ^3.13.1
 
 flutter:
+  # Microsoft, ONNX Runtime'ı Intel Mac için artık yayımlamıyor: Mac sürümü yalnızca Apple silicon.
+  config:
+    enable-macos-arm64-only: true
   uses-material-design: true
   # gen-l10n: lib/l10n altındaki ARB dosyalarından AppLocalizations üretir.
   generate: true

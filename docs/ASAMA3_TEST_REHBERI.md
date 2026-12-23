@@ -88,10 +88,15 @@ yerde, aynı boyutta; eski metin aranınca bulunmuyor; metin seçilip kopyalanab
 
 ## Doğrulama
 
-- `flutter analyze`: sorun yok. `flutter test`: 365 test geçti, 1 test atlandı (içerik akışında yerinde
+- `flutter analyze`: sorun yok. `flutter test`: 407 test geçti, 1 test atlandı (içerik akışında yerinde
   düzenleme, CMYK / desen / satır içi resim içeren sayfaların piksel karşılaştırması, görünmez
   OCR katmanı, düzenleyicinin yazılanı kaybetmemesi, okuma sırası, Türkçe düzeltmesi).
-- Windows, gerçek pencere: `ocr_test`, `ocr_flow_test`, `text_edit_flow_test`, `app_flow_test`.
+- Windows, gerçek pencere: 10 senaryonun hepsi (OCR, metin düzenleme, form, çizim, resimden PDF):
+
+```powershell
+flutter test integration_test/all.dart -d windows
+```
+
 - Windows yayın derlemesi **temiz klasörden** yapıldı: ONNX Runtime uygulamanın yanına kuruluyor.
   Windows'ta ONNX Runtime'ın kullanım olayları (telemetri) açılışta kapatılır; çağrının başarılı
   döndüğü ayrıca denendi.
@@ -122,10 +127,28 @@ flutter build apk --release --split-per-abi
   görüntüleyicilerde aranamayabilir.
 
 **Platformlar**
-- **Linux:** derleme dosyaları hazır (`python tool/fetch_onnxruntime.py linux`), bu makinede
+- **Linux:** derleme dosyaları hazır (`python3 tool/fetch_onnxruntime.py linux`), bu makinede
   derleyici olmadığı için **derlenip denenmedi**.
-- **macOS / iOS:** Mac olmadığı için **derlenmedi**. En düşük sürümler ONNX Runtime
-  gereği macOS 14 ve iOS 16'dır. Eklenti bu iki platformda ONNX Runtime'ı kendi geliştiricisinin
-  Swift paketinden (`masicai/onnxruntime-swift-package-manager`) alır; yayınlamadan önce bu
-  kaynağın kabul edilip edilmeyeceğine karar verilmelidir.
-- **Android:** yayın derlemesinin içeriği denetlendi, gerçek telefonda OCR **denenmedi**.
+- **macOS / iOS:** Mac olmadığı için **derlenmedi**. En düşük sürümler ONNX Runtime gereği
+  macOS 14 ve iOS 16'dır. **Intel Mac desteklenmez:** Microsoft'un 1.28.0 için Intel dosyası yok.
+- **Android:** yayın derlemesinin içeriği denetlendi, gerçek telefonda OCR **denenmedi**. Yayın APK'sı
+  şimdilik hata ayıklama anahtarıyla imzalanır; mağazaya koymadan önce kendi anahtarınızı ekleyin.
+
+**ONNX Runtime'ın kaynağı**
+- Dört platformda da Microsoft'un yayımladığı dosyalar kullanılır. Windows, Linux, iPhone ve Mac:
+  nuget.org'daki `Microsoft.ML.OnnxRuntime` 1.28.0 (SHA-256 özeti `tool/onnxruntime.sha256`).
+  Android: Microsoft'un Maven paketi.
+- Eklenti, iPhone ve Mac için kendi yazarının deposunu kullanıyordu. Microsoft'un Swift paketi
+  deposu ve indirme sunucusu Kasım 2026'dan beri kapalı olduğundan eklentinin bir kopyası projeye
+  alındı ve NuGet paketine bağlandı (`third_party/flutter_onnxruntime-1.10.0/PDFREE.md`).
+- 1.28.0'da kalmak bilinçli bir karar: 1.29 ve sonrası Microsoft'a kullanım verisi gönderimini
+  **varsayılan olarak açar**. Karşılığında 1.28.3'teki bellek güvenliği düzeltmeleri yok; uygulama
+  yalnızca kendi içindeki modelleri yüklediği için risk düşük görünüyor.
+- Aynı kural PDFium için geçerli **değildir**: pdfrx onu, özeti sabitlenmiş topluluk derlemelerinden
+  alır (`bblanchon/pdfium-binaries`; iPhone ve Mac'te pdfrx yazarının `pdfium-xcframework` deposu).
+
+**Mac, iPhone ve Linux'u sınamak**
+`.github/workflows/build.yml` hazır ama **hiç çalıştırılmadı**: proje GitHub'a yüklenince her
+platformda derler, OCR testini gerçek modellerle çalıştırır ve ONNX Runtime'ın kaynağını denetler.
+Herkese açık depoda ücretsizdir; özel depoda Mac işleri yalnızca elle başlatılınca çalışır.
+App Store'un kabulü ancak ücretli Apple geliştirici hesabıyla yüklenince anlaşılır.

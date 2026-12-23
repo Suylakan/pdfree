@@ -7,3 +7,6 @@
 *.ttf binary
 *.pdf binary
 *.ico binary
+
+# Dışarıdan alınan kaynaklar: baytı baytına özgün hâliyle kalsın.
+third_party/** -text

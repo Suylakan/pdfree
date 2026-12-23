@@ -53,14 +53,19 @@ class PaddleOcrEngine implements OcrEngine {
   /// kopyayla geçer; düşük bellekli telefonda taşmasın diye küçük tutulur.
   static final int _maxBatchBytes = Platform.isAndroid || Platform.isIOS ? 8 << 20 : 32 << 20;
 
+  /// KleidiAI kapalı: SME'li yeni ARM işlemcilerde (Apple M4+, bazı yeni Android'ler) her iş
+  /// parçacığı gördüğü en büyük satır için ayırdığı belleği geri vermiyor (onnxruntime#29538).
+  /// Satır genişlikleri değişken olduğundan uzun belgelerde bellek şişerdi. Diğerlerinde etkisizdir.
+  static final _sessionOptions = OrtSessionOptions(sessionConfigs: const {'mlas.disable_kleidiai': '1'});
+
   Future<void> _ensureLoaded() => _loading ??= _load();
 
   /// Başarısız yükleme saklanmaz (ör. disk doluydu): sonraki denemede baştan başlar.
   Future<void> _load() async {
     try {
       final ort = OnnxRuntime();
-      _det = await ort.createSession(await _extractModel(detModel));
-      _rec = await ort.createSession(recModelFile ?? await _extractModel(recModel));
+      _det = await ort.createSession(await _extractModel(detModel), options: _sessionOptions);
+      _rec = await ort.createSession(recModelFile ?? await _extractModel(recModel), options: _sessionOptions);
       final text = dictFile == null ? await rootBundle.loadString(dictAsset) : await File(dictFile!).readAsString();
       _dict = text.split('\n').where((c) => c.isNotEmpty).toList();
     } catch (_) {

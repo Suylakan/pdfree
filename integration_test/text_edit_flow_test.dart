@@ -67,6 +67,8 @@ void main() {
     DocumentState state() => container.read(documentControllerProvider);
 
     // Araç: Metni düzenle (araç çubuğu düğmesi)
+    await tester.ensureVisible(find.byTooltip('Metni düzenle').first); // dar pencerede kaydırılır
+    await tester.pump();
     await tester.tap(find.byTooltip('Metni düzenle').first);
     await settle(tester, 20);
     final layer = find.byType(TextEditLayer).first;
@@ -171,6 +173,8 @@ void main() {
     DocumentState state() => container.read(documentControllerProvider);
     TextEditOverlay? edit() => state().session!.pages.first.overlays.whereType<TextEditOverlay>().firstOrNull;
 
+    await tester.ensureVisible(find.byTooltip('Metni düzenle').first); // dar pencerede kaydırılır
+    await tester.pump();
     await tester.tap(find.byTooltip('Metni düzenle').first);
     await settle(tester, 20);
     final layer = find.byType(TextEditLayer).first;
